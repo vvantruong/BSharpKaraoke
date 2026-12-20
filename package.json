@@ -1,0 +1,20 @@
+{
+  "name": "bsharp-karaoke",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@bsharp/api --workspace=@bsharp/worker --workspace=@bsharp/web",
+    "dev:api": "npm run dev --workspace=@bsharp/api",
+    "dev:web": "npm run dev --workspace=@bsharp/web",
+    "dev:worker": "npm run dev --workspace=@bsharp/worker",
+    "build": "npm run build --workspace=@bsharp/shared --workspace=@bsharp/api --workspace=@bsharp/worker --workspace=@bsharp/web",
+    "db:migrate": "npm run db:migrate --workspace=@bsharp/api",
+    "db:seed": "npm run db:seed --workspace=@bsharp/api"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

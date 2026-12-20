@@ -1,0 +1,17 @@
+node_modules
+dist
+build
+.env
+.env.local
+.env.production
+data
+*.log
+.DS_Store
+apps/web/dist
+apps/api/dist
+apps/worker/dist
+packages/*/dist
+playwright-report
+test-results
+.turbo
+coverage

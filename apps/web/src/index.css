@@ -1,0 +1,13 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --color-ink: #100c08;
+  --color-paper: #f3ead8;
+  --color-gold: #e8c484;
+  --color-panel: #1a140e;
+  --color-line: #3a2e22;
+}
+
+html, body, #root { min-height: 100%; }
+body { margin: 0; background: #100c08; color: #f3ead8; }

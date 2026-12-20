@@ -1,0 +1,1703 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Một Đời Tôi Đi Tìm Tôi (Karaoke) — B# Production Cover</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,500;1,600&family=Dancing+Script:wght@500;600;700&family=Be+Vietnam+Pro:wght@600&family=IBM+Plex+Mono:wght@400&display=swap" />
+    <style>
+      *{box-sizing:border-box}
+      html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;color:#efe4cf;font:14px/1.2 "Cormorant Garamond",Georgia,serif}
+      body{display:flex;flex-direction:column}
+      #bar{flex:0 0 auto;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;background:#16120d;border-bottom:1px solid #332a1f;z-index:5}
+      #bar button,#bar select{background:#241d15;color:#efe4cf;border:1px solid #4d3f2c;border-radius:4px;padding:4px 8px;font:inherit;cursor:pointer}
+      #bar button:hover{background:#33291d}
+      #bar .grp{display:flex;align-items:center;gap:6px;padding-right:10px;border-right:1px solid #332a1f}
+      #bar .grp:last-child{border-right:0}
+      #scrub{width:min(32vw,460px)}
+      #time{font-variant-numeric:tabular-nums;min-width:110px}
+      #xstatus{min-width:180px;opacity:.85}
+      /* Export button is always visible and enabled (user rule): never hidden or disabled, not even in ?export mode. */
+      #bExport,#bExport[disabled]{opacity:1;pointer-events:auto;cursor:pointer;display:inline-block}
+      #stage{position:relative;flex:1 1 auto;display:grid;place-items:center;min-height:0;background:#000}
+      #film{display:block;max-width:100%;max-height:100%;aspect-ratio:16/9;width:min(100vw,calc((100vh - 60px) * 16 / 9));background:#000}
+      #gate{position:absolute;inset:0;display:grid;place-items:center;border:0;background:rgba(14,10,6,.35);color:rgba(239,228,207,.85);font-size:40px;cursor:pointer}
+      #gate[hidden]{display:none}
+      body.export #gate{display:none}
+    </style>
+  </head>
+  <body>
+    <header id="bar" aria-label="Preview and export controls">
+      <div class="grp">
+        <button id="bPlay" type="button">▶ Play</button>
+        <input id="scrub" type="range" min="0" max="345.6" step="0.0417" value="0" aria-label="Scrub" />
+        <span id="time">0:00.0 / 5:46</span>
+      </div>
+      <div class="grp"><label>Jump <select id="jump"></select></label></div>
+      <div class="grp">
+        <button id="bExport" type="button">⬇ Export MP4</button>
+        <span id="xstatus" role="status" aria-live="polite"></span>
+      </div>
+    </header>
+    <main id="stage" role="img" aria-label="Một Đời Tôi Đi Tìm Tôi, karaoke sing-along">
+      <canvas id="film" width="1920" height="1080"></canvas>
+      <button id="gate" type="button" aria-label="Play"><span aria-hidden="true">▶</span></button>
+    </main>
+    <script src="/src/shared/motion-export.js"></script>
+    <script src="/projects/_template/karaoke/sing-along.js"></script>
+    <script>
+      /*
+       * MỘT ĐỜI TÔI ĐI TÌM TÔI — B# Production Cover (Nhật Trung)
+       * Dark romantic Vietnamese pop. A found photo album: faded prints, photo corners, aged paper, light leaks,
+       * uneven exposure, shifted contrast, grain. He searches; she is only glimpsed — and the album keeps an empty slot.
+       * Engine copied from projects/ChutNangHoangHon (untouched): per-plate gradient-map LUT grade (four faded album stocks),
+       *   bright-pass halation, handheld drift, step-print, freeze, word-timed lyrics, dashes + accents, brand,
+       *   exact video seeks for export.
+       * New here: album pages (mounted prints with photo corners, scalloped borders, handwritten captions, empty slots
+       *   with glue ghosts), pull-back from print to page, overexposure "wash" that takes her away, burn-in edges,
+       *   dust + hair + scratches, page-turn transition, Playfair / Cormorant / script title.
+       * Karaoke cut. motion.html is untouched. Lyric cards are not drawn.
+       * The sing-along band is projects/_template/karaoke/sing-along.js. Word onsets are the
+       * film's measured vocal times. The ball lands on those onsets.
+       * ?t=90 starts preview there. ?export=1 is the headless frame API (window.__MOTION). The Export button is always enabled.
+       */
+      ;(() => {
+        'use strict'
+        const W = 1920, H = 1080, FPS = 24
+        const DURATION = 345.6
+        const TAU = Math.PI * 2
+        const params = new URLSearchParams(location.search)
+        const IS_EXPORT = params.has('export')
+        const START_AT = Math.max(0, parseFloat(params.get('t')) || 0)
+        if (IS_EXPORT) document.body.classList.add('export')
+
+        const AUDIO = 'assets/audio/song.wav'
+        const BEATS = [0.16,0.81,1.46,2.11,2.76,3.41,4.06,4.71,5.34,5.99,6.64,7.29,7.94,8.59,9.24,9.89,10.52,11.17,11.82,12.47,13.12,13.77,14.42,15.07,15.72,16.37,17.00,17.65,18.30,18.95,19.60,20.25,20.90,21.55,22.20,22.82,23.48,24.13,24.78,25.40,26.05,26.70,27.33,28.00,28.65,29.28,29.93,30.58,31.23,31.88,32.53,33.18,33.83,34.48,35.13,35.78,36.43,37.08,37.73,38.36,39.03,39.68,40.31,40.96,41.61,42.26,42.91,43.56,44.21,44.86,45.51,46.16,46.79,47.46,48.09,48.76,49.41,50.06,50.69,51.34,51.99,52.64,53.29,53.94,54.52,55.24,55.89,56.54,57.14,57.82,58.47,59.12,59.77,60.42,61.07,61.72,62.39,63.02,63.67,64.32,64.97,65.62,66.27,66.92,67.57,68.22,68.87,69.52,70.15,70.80,71.45,72.10,72.72,73.40,74.05,74.70,75.35,76.00,76.65,77.30,77.95,78.58,79.23,79.88,80.53,81.18,81.83,82.48,83.13,83.78,84.43,85.08,85.73,86.38,87.03,87.66,88.33,88.96,89.61,90.26,90.91,91.56,92.21,92.86,93.51,94.16,94.81,95.46,96.06,96.76,97.41,98.06,98.71,99.33,99.98,100.64,101.28,101.94,102.59,103.24,103.89,104.54,105.19,105.84,106.46,107.14,107.79,108.44,109.09,109.74,110.39,111.02,111.67,112.31,112.97,113.61,114.24,114.92,115.54,116.22,116.87,117.49,118.14,118.79,119.42,120.09,120.74,121.39,122.04,122.69,123.34,124.00,124.64,125.30,125.94,126.57,127.22,127.87,128.52,129.17,129.82,130.47,131.12,131.77,132.42,133.07,133.72,134.37,135.02,135.67,136.32,136.97,137.62,138.25,138.90,139.55,140.18,140.85,141.50,142.15,142.80,143.45,144.10,144.75,145.40,146.05,146.70,147.35,148.00,148.65,149.30,149.93,150.56,151.23,151.88,152.53,153.18,153.83,154.46,155.13,155.78,156.41,157.06,157.71,158.36,159.01,159.66,160.31,160.96,161.61,162.26,162.91,163.56,164.21,164.86,165.51,166.16,166.81,167.46,168.09,168.74,169.39,170.04,170.69,171.34,171.99,172.64,173.29,173.94,174.57,175.22,175.87,176.52,177.17,177.82,178.47,179.12,179.77,180.42,181.07,181.72,182.37,183.02,183.67,184.32,184.95,185.60,186.25,186.90,187.55,188.20,188.85,189.50,190.15,190.80,191.45,192.10,192.75,193.40,194.05,194.70,195.33,195.98,196.63,197.28,197.93,198.58,199.23,199.85,200.53,201.18,201.83,202.48,203.10,203.73,204.41,205.06,205.71,206.36,207.01,207.66,208.28,208.93,209.58,210.23,210.88,211.53,212.18,212.83,213.48,214.13,214.78,215.44,216.09,216.74,217.36,218.01,218.66,219.31,219.96,220.59,221.26,221.91,222.56,223.21,223.84,224.51,225.14,225.79,226.44,227.09,227.74,228.39,229.04,229.69,230.32,230.97,231.62,232.27,232.92,233.55,234.22,234.85,235.50,236.17,236.80,237.45,238.10,238.75,239.40,240.05,240.70,241.35,241.97,242.65,243.28,243.95,244.60,245.25,245.88,246.50,247.15,247.80,248.45,249.10,249.75,250.40,251.05,251.70,252.35,253.00,253.63,254.28,254.93,255.58,256.23,256.88,257.53,258.18,258.83,259.48,260.11,260.76,261.41,262.06,262.71,263.36,264.01,264.66,265.29,265.94,266.59,267.24,267.89,268.54,269.19,269.84,270.49,271.14,271.77,272.39,273.07,273.72,274.37,274.99,275.67,276.32,276.94,277.57,278.25,278.89,279.55,280.19,280.85,281.47,282.12,282.75,283.42,284.07,284.72,285.35,286.00,286.65,287.30,287.93,288.60,289.23,289.90,290.55,291.18,291.81,292.48,293.13,293.78,294.43,295.08,295.73,296.36,296.98,297.66,298.28,298.96,299.61,300.23,300.91,301.56,302.21,302.83,303.49,304.13,304.79,305.44,306.06,306.74,307.36,308.01,308.64,309.31,309.94,310.61,311.19,311.89,312.52,313.19,313.84,314.49,315.10,315.77,316.39,317.07,317.72,318.37,319.02,319.67,320.32,320.97,321.62,322.27,322.92,323.59,324.24,324.89,325.54,326.22,326.87,327.54,328.19,328.84,329.49,330.17,330.79,331.44,332.12,332.76,333.42,334.06,334.72,335.37,336.02,336.67,337.34,337.99,338.66,339.31,339.96,340.61,341.26,341.91,342.56,343.21,343.86,344.51,345.16,345.81]
+        const LYRICS = [["Một đời tôi đi tìm tôi", [["Một", 25.88], ["đời", 26.16], ["tôi", 27.22], ["đi", 28.02], ["tìm", 28.19], ["tôi", 28.53]]], ["Một đời tôi đi tìm em", [["Một", 31.12], ["đời", 31.34], ["tôi", 32.39], ["đi", 32.51], ["tìm", 33.07], ["em", 33.58]]], ["Tìm đâu thấy tàn giấc mơ tôi hoài mong", [["Tìm", 35.33], ["đâu", 35.71], ["thấy", 36.07], ["tàn", 38.43], ["giấc", 38.83], ["mơ", 39.17], ["tôi", 40.49], ["hoài", 40.93], ["mong", 41.41]]], ["Tìm em, em như cơn gió", [["Tìm", 46.31], ["em,", 46.71], ["em", 48.05], ["như", 48.35], ["cơn", 48.65], ["gió", 49.05]]], ["Bay đi cuối nơi chân trời", [["Bay", 51.49], ["đi", 51.85], ["cuối", 52.55], ["nơi", 53.35], ["chân", 53.83], ["trời", 54.37]]], ["Chỉ có những giọt nắng phai", [["Chỉ", 56.64], ["có", 57.01], ["những", 58.583], ["giọt", 58.94], ["nắng", 59.28], ["phai", 59.74]]], ["Chiều tàn lạnh bước hoang vu", [["Chiều", 62.13], ["tàn", 62.56], ["lạnh", 62.92], ["bước", 63.38], ["hoang", 64.19], ["vu", 65.0]]], ["Một đời tôi đi tìm tôi", [["Một", 69.96], ["đời", 70.26], ["tôi", 71.28], ["đi", 72.12], ["tìm", 72.24], ["tôi", 72.58]]], ["Một đời phiêu du lẻ loi", [["Một", 75.19], ["đời", 75.47], ["phiêu", 76.41], ["du", 76.53], ["lẻ", 77.12], ["loi", 77.51]]], ["Tôi tìm mãi tìm mãi hư vô cuồng si", [["Tôi", 79.4], ["tìm", 79.81], ["mãi", 80.11], ["tìm", 82.57], ["mãi", 82.85], ["hư", 83.24], ["vô", 84.94], ["cuồng", 85.0], ["si", 85.35]]], ["Đời ôm bao nhiêu mơ ước", [["Đời", 90.44], ["ôm", 90.79], ["bao", 91.41], ["nhiêu", 91.75], ["mơ", 92.73], ["ước", 92.85]]], ["Tan theo bước chân mỏi mòn", [["Tan", 95.61], ["theo", 95.93], ["bước", 96.63], ["chân", 97.37], ["mỏi", 97.89], ["mòn", 98.34]]], ["Còn đâu ôi bao mộng mơ", [["Còn", 100.84], ["đâu", 101.12], ["ôi", 102.74], ["bao", 102.94], ["mộng", 103.3], ["mơ", 103.7]]], ["Tìm tôi, tôi đi tìm tôi", [["Tìm", 106.0], ["tôi,", 106.34], ["tôi", 107.94], ["đi", 108.16], ["tìm", 108.6], ["tôi", 109.16]]], ["Một đời đi tìm, tôi đi tìm em", [["Một", 112.8], ["đời", 113.1], ["đi", 113.58], ["tìm,", 114.08], ["tôi", 115.4], ["đi", 115.74], ["tìm", 116.2], ["em", 116.56]]], ["Một đời lang thang tôi tìm hạnh phúc", [["Một", 118.3], ["đời", 118.55], ["lang", 118.82], ["thang", 119.26], ["tôi", 120.24], ["tìm", 120.88], ["hạnh", 121.18], ["phúc", 121.61]]], ["Tôi đi tìm em, thơ em cầm vần", [["Tôi", 123.2], ["đi", 123.54], ["tìm", 124.03], ["em,", 124.39], ["thơ", 125.76], ["em", 126.11], ["cầm", 126.65], ["vần", 127.07]]], ["Tôi đi tìm em, hoa thơm lụa là", [["Tôi", 128.39], ["đi", 128.71], ["tìm", 129.23], ["em,", 129.57], ["hoa", 130.85], ["thơm", 131.25], ["lụa", 131.75], ["là", 132.23]]], ["Lệ nào trên mi hoen bờ môi đắng", [["Lệ", 133.53], ["nào", 133.89], ["trên", 134.33], ["mi", 134.83], ["hoen", 135.82], ["bờ", 136.48], ["môi", 136.81], ["đắng", 137.17]]], ["Lệ nào cho tôi khi người xa vắng", [["Lệ", 138.73], ["nào", 139.05], ["cho", 139.55], ["tôi", 140.03], ["khi", 140.99], ["người", 141.45], ["xa", 141.97], ["vắng", 142.37]]], ["Tôi đi tìm em, xin dâng đời tôi", [["Tôi", 146.55], ["đi", 146.91], ["tìm", 147.37], ["em,", 147.75], ["xin", 149.11], ["dâng", 149.45], ["đời", 149.81], ["tôi", 150.41]]], ["Yêu em tình thơ, yêu em vụng dại", [["Yêu", 152.05], ["em", 152.35], ["tình", 152.61], ["thơ,", 152.99], ["yêu", 154.34], ["em", 154.66], ["vụng", 154.99], ["dại", 155.58]]], ["Để đời tôi mang muôn vàn sầu nhớ", [["Để", 156.94], ["đời", 157.24], ["tôi", 157.74], ["mang", 158.2], ["muôn", 159.18], ["vàn", 159.66], ["sầu", 160.14], ["nhớ", 160.52]]], ["Một đời tôi đi, một đời tôi đi", [["Một", 162.01], ["đời", 162.44], ["tôi", 162.94], ["đi,", 163.4], ["một", 164.72], ["đời", 165.03], ["tôi", 165.68], ["đi", 166.0]]], ["Một đời đi tìm, tôi đi tìm em", [["Một", 193.12], ["đời", 193.57], ["đi", 194.0], ["tìm,", 194.47], ["tôi", 195.82], ["đi", 196.12], ["tìm", 196.6], ["em", 197.0]]], ["Một đời lang thang tôi tìm hạnh phúc", [["Một", 198.7], ["đời", 198.96], ["lang", 199.24], ["thang", 199.68], ["tôi", 200.66], ["tìm", 201.22], ["hạnh", 201.58], ["phúc", 202.06]]], ["Tôi đi tìm em, thơ em cầm vần", [["Tôi", 203.61], ["đi", 203.96], ["tìm", 204.42], ["em,", 204.8], ["thơ", 206.17], ["em", 206.31], ["cầm", 207.07], ["vần", 207.49]]], ["Tôi đi tìm em, hoa thơm lụa là", [["Tôi", 208.81], ["đi", 209.09], ["tìm", 209.61], ["em,", 209.99], ["hoa", 211.21], ["thơm", 211.67], ["lụa", 212.19], ["là", 212.67]]], ["Lệ nào trên mi hoen bờ môi đắng", [["Lệ", 213.97], ["nào", 214.31], ["trên", 214.77], ["mi", 215.25], ["hoen", 216.21], ["bờ", 216.83], ["môi", 217.17], ["đắng", 217.55]]], ["Lệ nào cho tôi khi người xa vắng", [["Lệ", 219.15], ["nào", 219.45], ["cho", 219.93], ["tôi", 220.43], ["khi", 221.33], ["người", 221.85], ["xa", 222.39], ["vắng", 222.79]]], ["Tôi đi tìm em, xin dâng đời tôi", [["Tôi", 226.93], ["đi", 227.31], ["tìm", 227.77], ["em,", 228.2], ["xin", 229.51], ["dâng", 229.85], ["đời", 230.29], ["tôi", 230.81]]], ["Yêu em tình thơ, yêu em vụng dại", [["Yêu", 232.47], ["em", 232.75], ["tình", 233.07], ["thơ,", 233.39], ["yêu", 234.7], ["em", 235.04], ["vụng", 235.48], ["dại", 235.98]]], ["Để đời tôi mang muôn vàn sầu nhớ", [["Để", 237.31], ["đời", 237.64], ["tôi", 238.1], ["mang", 238.54], ["muôn", 239.56], ["vàn", 240.04], ["sầu", 240.59], ["nhớ", 240.88]]], ["Một đời đi hoang, một tình yêu em", [["Một", 242.42], ["đời", 242.8], ["đi", 243.46], ["hoang,", 243.76], ["một", 245.1], ["tình", 245.46], ["yêu", 245.99], ["em", 246.39]]], ["Một đời đi tìm, tôi đi tìm tôi", [["Một", 270.96], ["đời", 271.29], ["đi", 271.72], ["tìm,", 272.22], ["tôi", 273.56], ["đi", 273.86], ["tìm", 274.36], ["tôi", 274.82]]], ["Một đời lang thang chân trời xa vắng", [["Một", 276.44], ["đời", 276.71], ["lang", 276.98], ["thang", 277.4], ["chân", 278.36], ["trời", 278.84], ["xa", 279.36], ["vắng", 279.74]]], ["Tôi đi tìm tôi, hư vô cuộc đời", [["Tôi", 281.33], ["đi", 281.68], ["tìm", 282.16], ["tôi,", 282.59], ["hư", 283.88], ["vô", 284.18], ["cuộc", 284.79], ["đời", 285.19]]], ["Tôi đi tìm tôi câu thơ lạc vần", [["Tôi", 286.52], ["đi", 286.85], ["tìm", 287.35], ["tôi", 287.79], ["câu", 289.1], ["thơ", 289.41], ["lạc", 289.91], ["vần", 290.39]]], ["Chỉ còn trong tôi những giọt máu nóng", [["Chỉ", 291.67], ["còn", 292.01], ["trong", 292.49], ["tôi", 292.99], ["những", 293.95], ["giọt", 294.41], ["máu", 294.89], ["nóng", 295.29]]], ["Chỉ còn trong tôi mối tình trong trắng", [["Chỉ", 296.83], ["còn", 297.17], ["trong", 297.63], ["tôi", 298.16], ["mối", 299.09], ["tình", 299.7], ["trong", 300.09], ["trắng", 300.53]]], ["Tôi đi tìm tôi ru nôi đời tôi", [["Tôi", 304.63], ["đi", 304.99], ["tìm", 305.46], ["tôi", 305.93], ["ru", 307.19], ["nôi", 307.53], ["đời", 308.03], ["tôi", 308.51]]], ["Bao năm dần trôi tóc xanh bạc màu", [["Bao", 310.13], ["năm", 310.33], ["dần", 310.67], ["trôi", 311.05], ["tóc", 312.39], ["xanh", 312.69], ["bạc", 313.19], ["màu", 313.71]]], ["Còn gì cho tôi khi tìm không thấy", [["Còn", 314.97], ["gì", 315.29], ["cho", 315.73], ["tôi", 316.27], ["khi", 317.52], ["tìm", 317.88], ["không", 318.36], ["thấy", 318.74]]], ["Một đời tôi đi, một đời tôi đi", [["Một", 322.78], ["đời", 323.11], ["tôi", 323.74], ["đi,", 324.16], ["một", 328.06], ["đời", 328.39], ["tôi", 329.04], ["đi", 329.64]]]]
+
+        const ST = (n) => `assets/stills/${n}.jpg`
+        const PLATE_SRC = {
+          A01: ST('A01_album_open'), A02: ST('A02_him_train'), A03: ST('A03_her_pines'), A04: ST('A04_him_station'),
+          A05: ST('A05_hand_curtain'), A06: ST('A06_him_market'), A07: ST('A07_rain_street'), A08: ST('A08_empty_cafe'),
+          A09: ST('A09_photo_hands'), A10: ST('A10_beach_far'), A11: ST('A11_him_beach'), A12: ST('A12_staircase'),
+          A13: ST('A13_lake_boat'), A14: ST('A14_her_flowers'), A15: ST('A15_him_rain_stop'), A16: ST('A16_letters'),
+          A17: ST('A17_her_sunflowers'), A18: ST('A18_villa_frames'), A19: ST('A19_him_old'), A20: ST('A20_photo_studio'),
+          A21: ST('A21_hands_almost'), A22: ST('A22_her_horizon'), A23: ST('A23_him_motorbike'), A24: ST('A24_her_hand_lens'),
+          A25: ST('A25_him_road_fog'),
+        }
+        const CL = (n) => `assets/clips/${n}.mp4`
+        const VIDEO_SRC = {
+          C01: CL('C01_album'), C02: CL('C02_her_pines'), C03: CL('C03_him_train'), C04: CL('C04_beach_far'),
+          C05: CL('C05_curtain'), C06: CL('C06_market'), C07: CL('C07_rain_stop'), C08: CL('C08_sunflowers'),
+          C09: CL('C09_villa'), C10: CL('C10_lake'), C11: CL('C11_him_beach'), C12: CL('C12_him_old'),
+        }
+        // Four faded album stocks: sepia (the album itself, old age), kodak (muted warm memories of her),
+        // teal (desaturated, cold searching), mono (faded b/w print on warm paper — absence).
+        const TINT = {
+          A01: 'sepia', A09: 'sepia', A16: 'sepia', A19: 'sepia', A20: 'sepia', A05: 'sepia', A12: 'sepia',
+          A02: 'kodak', A03: 'kodak', A06: 'kodak', A14: 'kodak', A17: 'kodak', A21: 'kodak', A22: 'kodak',
+          A07: 'teal', A10: 'teal', A11: 'teal', A13: 'teal', A15: 'teal', A23: 'teal', A25: 'teal',
+          A04: 'mono', A08: 'mono', A18: 'mono', A24: 'mono',
+          C01: 'sepia', C05: 'sepia', C12: 'sepia', C02: 'kodak', C03: 'kodak', C06: 'kodak', C08: 'kodak',
+          C04: 'teal', C07: 'teal', C10: 'teal', C11: 'teal', C09: 'mono',
+        }
+        const GRADE_AMOUNT = { A03: 0.5, A14: 0.5, A17: 0.5, A02: 0.5, A06: 0.5, A11: 0.5 }
+
+        const C = {
+          ink: [16, 12, 8], bone: [242, 233, 214], paper: [226, 212, 184], gold: [236, 196, 132], tangerine: [232, 150, 84], coral: [226, 140, 108],
+          magenta: [196, 92, 96], neon: [214, 104, 88], violet: [118, 128, 146], dusk: [62, 70, 82], cyan: [118, 168, 172], ember: [210, 98, 60],
+          sepia: [176, 128, 82], teal: [96, 132, 136],
+        }
+        // C.neon is the one accent: a faded vermilion, like an old ink stamp. Subtitle, captions' ink and every motion-graphic line use it.
+        const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`
+        const INK = rgba(C.ink, 1), BONE = rgba(C.bone, 1)
+        const TINT_RGB = { sepia: C.gold, kodak: C.coral, teal: C.cyan, mono: C.paper }
+        const F = {
+          title: '"Playfair Display", "Cormorant Garamond", Georgia, serif',
+          body: '"Cormorant Garamond", "Playfair Display", Georgia, serif',
+          neon: '"Dancing Script", "Brush Script MT", cursive',
+          mono: '"Courier New", Courier, monospace',
+        }
+        const warn = (...a) => console.warn('[mot-doi]', ...a)
+        const log = (...a) => console.log('[mot-doi]', ...a)
+
+        const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v))
+        const lerp = (a, b, k) => a + (b - a) * k
+        const inv = (a, b, v) => (a === b ? (v >= b ? 1 : 0) : clamp((v - a) / (b - a)))
+        const smooth = (a, b, v) => { const k = inv(a, b, v); return k * k * (3 - 2 * k) }
+        const easeOut = (k) => 1 - (1 - k) ** 3
+        const easeInOut = (k) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2)
+        const easeSine = (k) => 0.5 - Math.cos(Math.PI * k) / 2
+        const hash = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s) }
+        const mulberry = (seed) => () => {
+          seed |= 0; seed = (seed + 0x6d2b79f5) | 0
+          let r = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+          r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r
+          return ((r ^ (r >>> 14)) >>> 0) / 4294967296
+        }
+        // Measured beat grid (librosa, 92.3 BPM, rumba groove). BAR = four beats.
+        const BAR = 4 * 0.6502
+        const beatIndex = (t) => { let lo = 0, hi = BEATS.length - 1; if (t < BEATS[0]) return -1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (BEATS[m] <= t) lo = m; else hi = m - 1 } return lo }
+        const beatPhase = (t) => { const i = beatIndex(t); if (i < 0 || i >= BEATS.length - 1) return 0; return (t - BEATS[i]) / (BEATS[i + 1] - BEATS[i]) }
+        const snapBeat = (t) => { const i = beatIndex(t); if (i < 0) return t; const a = BEATS[i], b = BEATS[Math.min(i + 1, BEATS.length - 1)]; const n = Math.abs(t - a) < Math.abs(b - t) ? a : b; return Math.abs(n - t) < 0.25 ? n : t }
+        const beatPulse = (t) => Math.exp(-beatPhase(t) * 5)
+
+        const canvas = document.getElementById('film')
+        const ctx = canvas.getContext('2d', { alpha: false })
+        const makeCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c }
+        const buf = makeCanvas(W, H), bctx = buf.getContext('2d')
+        const mask = makeCanvas(W, H), mctx = mask.getContext('2d')
+        const tmp = makeCanvas(W, H), tctx = tmp.getContext('2d')
+        const vsoft = makeCanvas(160, 90), vsctx = vsoft.getContext('2d')
+        const fgc = makeCanvas(192, 108), fgctx = fgc.getContext('2d')
+
+        /* ------------------------------------------------------------------ */
+        /* Assets + grade                                                      */
+        /* ------------------------------------------------------------------ */
+        const plates = {}
+        const tex = {}
+        const ENV = { raw: null, smooth: null, rate: 60 }
+        const loadImage = (src) => new Promise((resolve, reject) => {
+          const img = new Image()
+          img.onload = () => resolve(img)
+          img.onerror = () => reject(new Error('Failed to load ' + src))
+          img.src = encodeURI(src)
+        })
+        const buildLut = (stops) => {
+          const lut = new Uint8ClampedArray(256 * 3)
+          for (let i = 0; i < 256; i++) {
+            const l = i / 255
+            let s = 0
+            while (s < stops.length - 2 && l > stops[s + 1][0]) s++
+            const [a, ca] = stops[s], [b, cb] = stops[s + 1]
+            const k = inv(a, b, l)
+            for (let c = 0; c < 3; c++) lut[i * 3 + c] = lerp(ca[c], cb[c], k)
+          }
+          return lut
+        }
+        // Gradient maps: lifted, faded blacks; compressed highlights that never reach white (old print paper).
+        const LUTS = {
+          sepia: buildLut([[0, [40, 28, 20]], [0.25, [92, 66, 44]], [0.5, [156, 118, 80]], [0.75, [208, 172, 128]], [1, [238, 220, 186]]]),
+          kodak: buildLut([[0, [38, 28, 30]], [0.24, [96, 62, 52]], [0.5, [176, 122, 92]], [0.74, [222, 178, 136]], [1, [244, 228, 198]]]),
+          teal: buildLut([[0, [24, 34, 38]], [0.26, [56, 74, 78]], [0.52, [116, 134, 130]], [0.76, [182, 190, 176]], [1, [232, 228, 210]]]),
+          mono: buildLut([[0, [34, 30, 26]], [0.3, [84, 78, 70]], [0.55, [146, 138, 124]], [0.8, [204, 194, 174]], [1, [236, 226, 204]]]),
+        }
+        const softBlur = (src, w, h, factor) => {
+          const small = makeCanvas(Math.max(2, Math.round(w / factor)), Math.max(2, Math.round(h / factor)))
+          const sg = small.getContext('2d'); sg.imageSmoothingQuality = 'high'; sg.drawImage(src, 0, 0, small.width, small.height)
+          const out = makeCanvas(w, h); const og = out.getContext('2d'); og.imageSmoothingQuality = 'high'; og.drawImage(small, 0, 0, w, h)
+          return out
+        }
+        const preparePlate = (img, amount, lut, desat = 0.28) => {
+          const w = img.naturalWidth, h = img.naturalHeight
+          const graded = makeCanvas(w, h)
+          const g = graded.getContext('2d', { willReadFrequently: true })
+          g.drawImage(img, 0, 0)
+          const id = g.getImageData(0, 0, w, h)
+          const d = id.data
+          for (let i = 0; i < d.length; i += 4) {
+            const r = d[i], gr = d[i + 1], b = d[i + 2]
+            let l = (0.2126 * r + 0.7152 * gr + 0.0722 * b) / 255
+            l = clamp((l - 0.02) / 0.94)
+            const lc = l * l * (3 - 2 * l) * 0.45 + l * 0.55
+            const li = ((lc * 255) | 0) * 3
+            const gray = l * 255
+            const rr = lerp(r, gray, desat), gg = lerp(gr, gray, desat), bb = lerp(b, gray, desat)
+            let o0 = rr * (1 - amount) + lut[li] * amount, o1 = gg * (1 - amount) + lut[li + 1] * amount, o2 = bb * (1 - amount) + lut[li + 2] * amount
+            const m = (o0 + o1 + o2) / 3
+            o0 = m + (o0 - m) * 0.92; o1 = m + (o1 - m) * 0.92; o2 = m + (o2 - m) * 0.92
+            // faded print: blacks lifted to warm grey, highlights rolled off below paper white
+            d[i] = o0 * 0.86 + 22
+            d[i + 1] = o1 * 0.85 + 18
+            d[i + 2] = o2 * 0.82 + 14
+          }
+          g.putImageData(id, 0, 0)
+          const gw = 200, gh = Math.round((gw * h) / w)
+          const lg = makeCanvas(gw, gh).getContext('2d', { willReadFrequently: true })
+          lg.drawImage(graded, 0, 0, gw, gh)
+          const ld = lg.getImageData(0, 0, gw, gh).data
+          const luma = new Float32Array(gw * gh)
+          for (let i = 0; i < luma.length; i++) luma[i] = clamp(((0.2126 * ld[i * 4] + 0.7152 * ld[i * 4 + 1] + 0.0722 * ld[i * 4 + 2]) / 255 - 0.04) / 0.8)
+          const bw = w >> 1, bh = h >> 1
+          const bc = makeCanvas(bw, bh)
+          const bg = bc.getContext('2d', { willReadFrequently: true })
+          bg.drawImage(graded, 0, 0, bw, bh)
+          const bd = bg.getImageData(0, 0, bw, bh), bp = bd.data
+          for (let i = 0; i < bp.length; i += 4) {
+            const l2 = (0.2126 * bp[i] + 0.7152 * bp[i + 1] + 0.0722 * bp[i + 2]) / 255
+            const k = clamp((l2 - 0.52) / 0.36) ** 2 * 1.5
+            bp[i] *= k; bp[i + 1] *= k * 0.86; bp[i + 2] *= k * 0.78
+          }
+          bg.putImageData(bd, 0, 0)
+          const bright = softBlur(softBlur(bc, bw, bh, 6), bw, bh, 3)
+          const soft = softBlur(softBlur(graded, w, h, 9), w, h, 2)
+          return { graded, soft, bright, luma, gw, gh, w, h }
+        }
+        const loadVideo = (src) => new Promise((resolve, reject) => {
+          const video = document.createElement('video')
+          video.muted = true; video.defaultMuted = true; video.volume = 0; video.playsInline = true
+          video.preload = 'auto'; video.crossOrigin = 'anonymous'; video.loop = false
+          const ok = () => { video.removeEventListener('error', bad); resolve(video) }
+          const bad = () => reject(new Error('Failed to load ' + src))
+          video.addEventListener('loadeddata', ok, { once: true })
+          video.addEventListener('error', bad, { once: true })
+          video.src = encodeURI(src)
+          video.load()
+        })
+        const armVideo = (key, video) => {
+          const w = video.videoWidth || 1280, h = video.videoHeight || 720
+          plates[key] = { graded: video, video, isVideo: true, bright: makeCanvas(4, 4), luma: null, gw: 0, gh: 0, w, h, tint: TINT[key] || 'sepia' }
+        }
+        const buildNoise = () => {
+          const w = 512, h = 256
+          const rand = mulberry(7)
+          const lattice = (period) => { const cols = period, rows = Math.ceil((period * h) / w) + 1; const v = new Float32Array(cols * rows); for (let i = 0; i < v.length; i++) v[i] = rand(); return { v, cols, rows } }
+          const octaves = [4, 8, 16, 32, 64].map((p) => ({ p, l: lattice(p) }))
+          const field = new Float32Array(w * h)
+          for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+            let sum = 0, amp = 1, norm = 0
+            for (const { p, l } of octaves) {
+              const fx = (x / w) * p, fy = (y / w) * p
+              const x0 = Math.floor(fx), y0 = Math.floor(fy)
+              const tx = fx - x0, ty = fy - y0
+              const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty)
+              const at = (xx, yy) => l.v[(yy % l.rows) * l.cols + (xx % l.cols)]
+              sum += lerp(lerp(at(x0, y0), at(x0 + 1, y0), sx), lerp(at(x0, y0 + 1), at(x0 + 1, y0 + 1), sx), sy) * amp
+              norm += amp; amp *= 0.52
+            }
+            field[y * w + x] = sum / norm
+          }
+          const make = (rgb, curve, taper) => {
+            const c = makeCanvas(w, h), g = c.getContext('2d'), id = g.createImageData(w, h)
+            for (let i = 0; i < field.length; i++) {
+              const fade = taper ? Math.sin((Math.floor(i / w) / (h - 1)) * Math.PI) ** 1.5 : 1
+              id.data[i * 4] = rgb[0]; id.data[i * 4 + 1] = rgb[1]; id.data[i * 4 + 2] = rgb[2]
+              id.data[i * 4 + 3] = curve(field[i]) * fade * 255
+            }
+            g.putImageData(id, 0, 0)
+            return c
+          }
+          tex.noiseField = field
+          tex.fogWarm = make([236, 214, 186], (n) => smooth(0.38, 0.8, n), true)
+          tex.fogDark = make(C.ink, (n) => smooth(0.3, 0.75, n), true)
+          tex.dissolve = make([255, 255, 255], (n) => smooth(0.42, 0.62, n), false)
+        }
+        const buildGrain = () => {
+          const rand = mulberry(99)
+          tex.grain = [0, 1, 2, 3].map(() => {
+            const c = makeCanvas(256, 256), g = c.getContext('2d'), id = g.createImageData(256, 256)
+            for (let i = 0; i < 256 * 256; i++) { const v = 128 + (rand() + rand() + rand() - 1.5) * 110; id.data[i * 4] = v; id.data[i * 4 + 1] = v; id.data[i * 4 + 2] = v; id.data[i * 4 + 3] = 255 }
+            g.putImageData(id, 0, 0)
+            return ctx.createPattern(c, 'repeat')
+          })
+          // Dust, hairs and scratches for the found-print look (deterministic per frame).
+        }
+        const buildSprites = () => {
+          const bokeh = (rgb) => {
+            const c = makeCanvas(128, 128), g = c.getContext('2d')
+            const r = g.createRadialGradient(64, 64, 0, 64, 64, 62)
+            r.addColorStop(0, rgba(rgb, 0.45)); r.addColorStop(0.72, rgba(rgb, 0.6)); r.addColorStop(0.86, rgba(rgb, 0.9)); r.addColorStop(1, rgba(rgb, 0))
+            g.fillStyle = r; g.fillRect(0, 0, 128, 128)
+            return softBlur(c, 128, 128, 3)
+          }
+          tex.bokehGold = bokeh(C.gold); tex.bokehPink = bokeh(C.coral); tex.bokehCyan = bokeh(C.cyan)
+          const v = makeCanvas(W, H), g = v.getContext('2d')
+          const rad = g.createRadialGradient(W / 2, H * 0.5, H * 0.34, W / 2, H * 0.5, H * 1.02)
+          rad.addColorStop(0, rgba(C.ink, 0)); rad.addColorStop(0.7, rgba(C.ink, 0.3)); rad.addColorStop(1, rgba(C.ink, 0.82))
+          g.fillStyle = rad; g.fillRect(0, 0, W, H)
+          tex.vignette = v
+          // Album paper: cream page with foxing stains, fibres and a darker, handled edge; and a black album page.
+          const paper = (base, stain, fibre, edge, seed) => {
+            const PW = 1920, PH = 1080, c = makeCanvas(PW, PH), pg = c.getContext('2d')
+            pg.fillStyle = rgba(base, 1); pg.fillRect(0, 0, PW, PH)
+            pg.save(); pg.globalCompositeOperation = 'multiply'
+            pg.globalAlpha = 0.55; pg.drawImage(tex.paperNoise, 0, 0, PW, PH)
+            pg.restore()
+            const r = mulberry(seed)
+            for (let i = 0; i < 26; i++) {
+              const x = r() * PW, y = r() * PH, rad = 8 + r() ** 3 * 120
+              const gr = pg.createRadialGradient(x, y, 0, x, y, rad)
+              gr.addColorStop(0, rgba(stain, 0.18 + r() * 0.2)); gr.addColorStop(0.7, rgba(stain, 0.06)); gr.addColorStop(1, rgba(stain, 0))
+              pg.fillStyle = gr; pg.fillRect(x - rad, y - rad, rad * 2, rad * 2)
+            }
+            pg.strokeStyle = rgba(fibre, 0.16); pg.lineWidth = 1
+            for (let i = 0; i < 900; i++) {
+              const x = r() * PW, y = r() * PH, a = r() * TAU, l = 4 + r() * 18
+              pg.beginPath(); pg.moveTo(x, y); pg.quadraticCurveTo(x + Math.cos(a) * l * 0.5 + (r() - 0.5) * 4, y + Math.sin(a) * l * 0.5, x + Math.cos(a) * l, y + Math.sin(a) * l); pg.stroke()
+            }
+            const vg = pg.createRadialGradient(PW / 2, PH / 2, PH * 0.35, PW / 2, PH / 2, PH * 1.05)
+            vg.addColorStop(0, rgba(edge, 0)); vg.addColorStop(0.75, rgba(edge, 0.25)); vg.addColorStop(1, rgba(edge, 0.7))
+            pg.fillStyle = vg; pg.fillRect(0, 0, PW, PH)
+            return c
+          }
+          {
+            // shared paper noise (fbm field, low contrast)
+            const nw = 512, nh = 288, nc = makeCanvas(nw, nh), ng = nc.getContext('2d'), id = ng.createImageData(nw, nh)
+            const r = mulberry(31)
+            for (let i = 0; i < nw * nh; i++) {
+              const y = Math.floor(i / nw), x = i % nw
+              const f = tex.noiseField ? tex.noiseField[(y % 256) * 512 + (x % 512)] : 0.5
+              const v = 200 + (f - 0.5) * 120 + (r() - 0.5) * 34
+              id.data[i * 4] = v; id.data[i * 4 + 1] = v * 0.97; id.data[i * 4 + 2] = v * 0.92; id.data[i * 4 + 3] = 255
+            }
+            ng.putImageData(id, 0, 0)
+            tex.paperNoise = nc
+          }
+          {
+            // burnt / chemical print edge: uneven warm-brown border, noise-modulated
+            const ew = 480, eh = 270, ec = makeCanvas(ew, eh), eg = ec.getContext('2d'), id = eg.createImageData(ew, eh)
+            for (let y = 0; y < eh; y++) for (let x = 0; x < ew; x++) {
+              const d = Math.min(x, ew - 1 - x, (y) * 1.4, (eh - 1 - y) * 1.4) / ew
+              const n = tex.noiseField[(y % 256) * 512 + (x % 512)]
+              const a = clamp(1 - d / (0.05 + 0.09 * n)) ** 1.6
+              const i = (y * ew + x) * 4
+              id.data[i] = 120 - 60 * a; id.data[i + 1] = 80 - 50 * a; id.data[i + 2] = 40 - 30 * a; id.data[i + 3] = a * 255
+            }
+            eg.putImageData(id, 0, 0)
+            tex.edge = softBlur(ec, ew, eh, 1.5)
+          }
+          tex.paperCream = paper([222, 206, 174], [150, 104, 56], [120, 96, 70], [86, 58, 32], 11)
+          tex.paperBlack = paper([40, 34, 30], [90, 70, 50], [120, 110, 96], [8, 6, 4], 17)
+          // scratches / hair sprites
+          tex.hair = [0, 1, 2, 3, 4].map((k) => {
+            const c = makeCanvas(220, 220), hg2 = c.getContext('2d'), r = mulberry(70 + k)
+            hg2.strokeStyle = 'rgba(20,14,10,0.85)'; hg2.lineWidth = 1.4
+            hg2.beginPath(); let x = 20 + r() * 40, y = 30 + r() * 60; hg2.moveTo(x, y)
+            for (let i = 0; i < 4; i++) { const nx = x + 20 + r() * 50, ny = y + (r() - 0.4) * 70; hg2.quadraticCurveTo((x + nx) / 2 + (r() - 0.5) * 60, (y + ny) / 2 + (r() - 0.5) * 60, nx, ny); x = nx; y = ny }
+            hg2.stroke()
+            return c
+          })
+        }
+        const buildEnvelope = async () => {
+          try {
+            const res = await fetch(encodeURI(AUDIO))
+            if (!res.ok) throw new Error('HTTP ' + res.status)
+            const ac = new OfflineAudioContext(1, 2, 44100)
+            const audioBuf = await ac.decodeAudioData(await res.arrayBuffer())
+            const sr = audioBuf.sampleRate, a = audioBuf.getChannelData(0)
+            const b = audioBuf.numberOfChannels > 1 ? audioBuf.getChannelData(1) : a
+            const n = Math.ceil(audioBuf.duration * ENV.rate), hop = sr / ENV.rate
+            const raw = new Float32Array(n)
+            for (let i = 0; i < n; i++) {
+              const s0 = Math.floor(i * hop), s1 = Math.min(a.length, Math.floor((i + 1) * hop))
+              let sum = 0, count = 0
+              for (let s = s0; s < s1; s += 4) { const v = (a[s] + b[s]) * 0.5; sum += v * v; count++ }
+              raw[i] = Math.sqrt(sum / Math.max(1, count))
+            }
+            const sorted = Array.from(raw).sort((x, y) => x - y)
+            const ref = sorted[Math.floor(sorted.length * 0.98)] || 1
+            for (let i = 0; i < n; i++) raw[i] = clamp(raw[i] / ref, 0, 1.2)
+            const sm = new Float32Array(n)
+            let v = raw[0]
+            for (let i = 0; i < n; i++) { v += (raw[i] - v) * (raw[i] > v ? 0.18 : 0.04); sm[i] = v }
+            ENV.raw = raw; ENV.smooth = sm
+          } catch (error) { warn('Audio envelope unavailable, using flat energy.', error) }
+        }
+        const sampleEnv = (arr, t) => { if (!arr) return 0.45; const f = clamp(t * ENV.rate, 0, arr.length - 1); const i = Math.floor(f); return lerp(arr[i], arr[Math.min(arr.length - 1, i + 1)], f - i) }
+        const energy = (t) => sampleEnv(ENV.smooth, t)
+
+        const loadAssets = async () => {
+          const jobs = Object.entries(PLATE_SRC).map(async ([key, src]) => {
+            const tint = TINT[key] || 'sepia'
+            const P = preparePlate(await loadImage(src), GRADE_AMOUNT[key] ?? (tint === 'mono' ? 0.82 : 0.6), LUTS[tint], tint === 'mono' ? 0.9 : 0.28)
+            P.tint = tint
+            plates[key] = P
+          })
+          jobs.push(...Object.entries(VIDEO_SRC).map(async ([key, src]) => armVideo(key, await loadVideo(src))))
+          jobs.push(buildEnvelope())
+          const results = await Promise.allSettled(jobs)
+          const missing = []
+          results.forEach((r) => { if (r.status === 'rejected') { warn(r.reason); missing.push(String(r.reason?.message || r.reason)) } })
+          buildNoise(); buildGrain(); buildSprites()
+          return missing
+        }
+        const loadFonts = async () => {
+          if (!document.fonts) return
+          const vi = 'MỘT ĐỜI TÔI ĐI TÌM TÔI Một Đời Tôi Đi Tìm Tôi Nhật Trung B# PRODUCTION COVER Đà Lạt Sài Gòn ' + LYRICS.map((l) => l[0]).join(' ')
+          try {
+            await Promise.all([
+              document.fonts.load(`400 104px ${F.title}`, vi), document.fonts.load(`italic 400 104px ${F.title}`, vi), document.fonts.load(`500 40px ${F.title}`, vi),
+              document.fonts.load(`600 88px ${F.body}`, vi), document.fonts.load(`500 30px ${F.body}`, vi), document.fonts.load(`italic 600 88px ${F.body}`, vi),
+              document.fonts.load(`600 96px ${F.neon}`, vi), document.fonts.load(`500 40px ${F.neon}`, vi),
+              document.fonts.load('600 104px "Be Vietnam Pro"', vi), document.fonts.load('400 32px "IBM Plex Mono"', 'B# Production 0:00'),
+            ])
+            await document.fonts.ready
+          } catch (error) { warn('Font load failed, using fallbacks.', error) }
+        }
+
+        /* ------------------------------------------------------------------ */
+        /* Shots — mapped to song sections; cuts on the beat grid, lyric shots   */
+        /* cut on the beat before each sung line so the line lives in one shot   */
+        /* ------------------------------------------------------------------ */
+        // Sections (s): intro 0–25.4 · V1 25.4–69.5 · V2 69.5–112.3 · Ch1 112.3–167.6 · break 167.6–192.8
+        //   · Ch2 192.8–249.1 · key-change bridge 249.1–270.5 · Ch3 / outro 270.5–330.5 · coda 330.5–345.6
+        const SEC = { instr: [[19.6, 25.4], [167.46, 192.75], [249.1, 270.49]], leaks: [19.6, 25.4, 69.52, 112.31, 167.46, 192.75, 249.1, 270.49, 330.79] }
+        // kb: [scale0, fx0, fy0, scale1, fx1, fy1]. ly: lyric block [side l|r|c, first baseline y] in the shot's negative space; lyW: max line width.
+        // kind 'page': album page (cream|black) with items {k | empty, r: [cx, cy, w, h], rot, b: white|scallop|none, in, out, cap: [text, dx, dy]}.
+        // wash: [u, v, t0, t1, r] overexposure that takes her away. step / freeze / jump as in the engine.
+        const S = (id, from, to, o) => ({ id, from, to, kb: [1.04, 0.5, 0.5, 1.1, 0.5, 0.5], trans: 'cut', fade: 0, hand: 1, ...o })
+        const SHOTS = [
+          S('01', 0, 19.6, { kind: 'page', page: 'black', cam: [1.0, 960, 540, 1.06, 960, 520], hand: 0.4, exp: -1, items: [{ empty: true, r: [960, 478, 1100, 640], seed: 9 }], label: 'Title · an empty slot in the album' }),
+          S('02', 19.6, 25.4, { plate: 'A09', trans: 'turn', fade: 1.1, kb: [1.1, 0.44, 0.62, 1.2, 0.44, 0.6], hand: 0.6, mem: true, dashes: true, label: 'Intro · her photograph in his hands' }),
+          S('03', 25.4, 30.58, { plate: 'C03', trans: 'burn', fade: 0.7, kb: [1.04, 0.6, 0.45, 1.1, 0.62, 0.45], ly: ['l', 900], lyW: 860, stamp: "'71 10 3", accents: 'left', label: 'V1 · him at the train window' }),
+          S('04', 30.58, 35.13, { kind: 'page', page: 'cream', trans: 'turn', fade: 0.9, cam: [1.04, 960, 520, 1.1, 930, 500], items: [{ k: 'A04', r: [640, 420, 800, 450], rot: -0.035, f: [1.1, 0.48, 0.45], cap: ['Ga Đà Lạt, 1971', 0, 300, 46], seed: 4 }, { empty: true, r: [1390, 450, 470, 600], rot: 0.03, seed: 7, cap: ['em?', 0, 370, 50], capAt: 2.0 }], ly: ['l', 990], lyInk: 'dark', lyW: 980, label: 'V1 · album page: the station / an empty slot' }),
+          S('05', 35.13, 43.56, { plate: 'C02', trans: 'cloud', fade: 0.9, kb: [1.04, 0.55, 0.45, 1.1, 0.58, 0.42], ly: ['l', 200], lyW: 800, wash: [0.6, 0.42, 5.4, 8.0, 300], label: 'V1 · her in the pines, gone into the light' }),
+          S('06', 43.56, 46.16, { plate: 'C05', span: [1.6, 6.0], trans: 'cloud', fade: 0.6, kb: [1.06, 0.5, 0.45, 1.1, 0.5, 0.45], blinds: 0.25, label: 'V1 · a hand leaves the curtain' }),
+          S('07', 46.16, 51.34, { plate: 'C04', kb: [1.04, 0.5, 0.45, 1.1, 0.56, 0.42], ly: ['l', 220], lyW: 900, label: 'V1 · far away on a windy beach' }),
+          S('08', 51.34, 56.54, { plate: 'A22', trans: 'burn', fade: 0.6, kb: [1.04, 0.62, 0.5, 1.12, 0.7, 0.5], ly: ['l', 300], lyW: 1000, wash: [0.71, 0.5, 2.6, 5.0, 200], at: [0.2, 0.3], label: 'V1 · a silhouette on the horizon' }),
+          S('09', 56.54, 61.72, { kind: 'page', page: 'cream', trans: 'turn', fade: 0.9, cam: [1.02, 960, 540, 1.12, 960, 500], items: [{ k: 'A14', r: [960, 430, 920, 520], rot: 0.02, b: 'scallop', f: [1.05, 0.5, 0.42], fade: 0.14, out: 2.6, outDur: 2.2, seed: 12, cap: ['nắng phai', 330, 330, 48], capAt: 3.0 }], ly: ['c', 990], lyInk: 'dark', label: 'V1 · her print fades from the page' }),
+          S('10', 61.72, 66.92, { plate: 'A25', trans: 'cloud', fade: 0.8, kb: [1.04, 0.5, 0.55, 1.14, 0.5, 0.6], ly: ['c', 260], fog: 0.12, label: 'V1 · fog road' }),
+          S('11', 66.92, 69.52, { plate: 'A12', kb: [1.06, 0.62, 0.4, 1.14, 0.66, 0.36], label: 'V1 · a hem on the stair' }),
+          S('12', 69.52, 74.7, { plate: 'C06', trans: 'burn', fade: 0.6, kb: [1.04, 0.4, 0.45, 1.08, 0.38, 0.45], ly: ['r', 960], lyW: 1000, hand: 1.4, label: 'V2 · searching the market crowd' }),
+          S('13', 74.7, 79.23, { plate: 'A23', kb: [1.04, 0.5, 0.55, 1.14, 0.5, 0.58], ly: ['r', 200], lyW: 700, fog: 0.1, label: 'V2 · motorbike on the pass' }),
+          S('14', 79.23, 86.38, { kind: 'tri', panels: ['A07', 'A15', null], pfocus: [[0.55, 0.45], [0.42, 0.45]], ly: ['c', 960], dashes: true, label: 'V2 · rain / rain / an empty slot' }),
+          S('15', 86.38, 90.26, { plate: 'C07', kb: [1.04, 0.4, 0.5, 1.1, 0.38, 0.5], accents: 'right', label: 'V2 · night rain shelter' }),
+          S('16', 90.26, 95.46, { kind: 'page', page: 'black', trans: 'turn', fade: 0.9, cam: [1.0, 960, 540, 1.08, 960, 500], items: [{ k: 'A14', r: [420, 390, 560, 360], rot: -0.05, in: 0, f: [1.1, 0.5, 0.45], seed: 21, cap: ['Đà Lạt', 0, 250, 44] }, { k: 'A21', r: [990, 330, 500, 330], rot: 0.03, b: 'scallop', in: 0.65, seed: 22 }, { k: 'A17', r: [1530, 400, 380, 500], rot: 0.06, in: 1.3, f: [1.0, 0.4, 0.5], seed: 23, cap: ['1972', 0, 320, 44], capAt: 2.0 }], ly: ['c', 980], label: 'V2 · black album page, three prints' }),
+          S('17', 95.46, 100.64, { plate: 'A10', kb: [1.04, 0.6, 0.45, 1.12, 0.66, 0.42], ly: ['l', 260], lyW: 1000, wash: [0.72, 0.38, 2.4, 4.8, 200], stamp: "'72 7 21", label: 'V2 · footprints, she is gone' }),
+          S('18', 100.64, 105.84, { plate: 'A08', trans: 'cloud', fade: 0.7, kb: [1.04, 0.45, 0.5, 1.12, 0.42, 0.55], ly: ['l', 980], blinds: 0.3, label: 'V2 · empty café, a red ribbon' }),
+          S('19', 105.84, 112.31, { plate: 'C09', kb: [1.04, 0.5, 0.5, 1.1, 0.52, 0.5], ly: ['l', 960], lyW: 900, label: 'V2 · where the frames hung' }),
+          S('20', 112.31, 118.14, { plate: 'C08', trans: 'burn', fade: 0.7, kb: [1.04, 0.45, 0.5, 1.1, 0.42, 0.5], ly: ['l', 200], lyW: 700, dashes: true, label: 'Ch1 · sunflowers, she runs' }),
+          S('21', 118.14, 122.69, { plate: 'C11', kb: [1.04, 0.5, 0.4, 1.1, 0.5, 0.38], ly: ['l', 220], lyW: 680, accents: 'right', label: 'Ch1 · him on the beach' }),
+          S('22', 122.69, 127.87, { plate: 'A16', trans: 'cloud', fade: 0.6, kb: [1.04, 0.45, 0.5, 1.14, 0.42, 0.55], ly: ['r', 230], lyW: 760, label: 'Ch1 · letters, a photo face down' }),
+          S('23', 127.87, 133.07, { kind: 'page', page: 'cream', trans: 'turn', fade: 0.9, cam: [1.04, 960, 520, 1.1, 980, 500], items: [{ k: 'A17', r: [600, 420, 660, 440], rot: -0.03, b: 'scallop', seed: 31, f: [1.0, 0.45, 0.5] }, { k: 'A14', r: [1350, 450, 560, 380], rot: 0.04, out: 2.4, outDur: 1.8, seed: 32, cap: ['1972', 0, 260, 44], capAt: 1.0 }], ly: ['c', 990], lyInk: 'dark', label: 'Ch1 · one print missing' }),
+          S('24', 133.07, 138.25, { plate: 'A07', kb: [1.04, 0.5, 0.45, 1.12, 0.55, 0.45], ly: ['r', 220], lyW: 700, wash: [0.55, 0.45, 3.0, 5.0, 220], label: 'Ch1 · rain, her umbrella' }),
+          S('25', 138.25, 143.45, { plate: 'A24', kb: [1.04, 0.45, 0.45, 1.12, 0.45, 0.45], ly: ['r', 960], lyW: 700, accents: 'right', label: 'Ch1 · her palm over the lens' }),
+          S('26', 143.45, 146.05, { plate: 'C10', trans: 'cloud', fade: 0.8, kb: [1.04, 0.5, 0.5, 1.08, 0.5, 0.5], label: 'Ch1 · lake mist' }),
+          S('27', 146.05, 151.88, { plate: 'A20', kb: [1.04, 0.55, 0.5, 1.12, 0.6, 0.5], ly: ['c', 970], label: 'Ch1 · photo studio, an empty chair' }),
+          S('28', 151.88, 156.41, { kind: 'page', page: 'black', trans: 'turn', fade: 0.8, cam: [1.85, 960, 420, 1.0, 960, 540], items: [{ k: 'A21', r: [960, 420, 1040, 585], b: 'white', seed: 41 }], ly: ['c', 200], label: 'Ch1 · hands almost touching (pull back to the page)' }),
+          S('29', 156.41, 161.61, { plate: 'A13', trans: 'cloud', fade: 0.7, kb: [1.04, 0.5, 0.5, 1.12, 0.55, 0.55], ly: ['l', 230], lyW: 1100, fog: 0.1, label: 'Ch1 · empty boat' }),
+          S('30', 161.61, 167.46, { plate: 'A04', kb: [1.04, 0.45, 0.45, 1.14, 0.45, 0.42], ly: ['r', 940], lyW: 720, label: 'Ch1 · the platform' }),
+          S('31', 167.46, 172.64, { kind: 'strip', frames: ['A02', 'A06', 'A10', 'A13', 'A22', 'A23', 'A12'], trans: 'burn', fade: 0.6, label: 'Break · contact strip' }),
+          S('32', 172.64, 177.82, { plate: 'C01', kb: [1.04, 0.5, 0.5, 1.1, 0.55, 0.45], mem: true, label: 'Break · the album' }),
+          S('33', 177.82, 183.02, { kind: 'page', page: 'black', trans: 'turn', fade: 0.8, cam: [1.0, 960, 540, 1.32, 960, 360], items: [{ k: 'A02', r: [420, 330, 460, 300], rot: -0.03, in: 0, seed: 51 }, { empty: true, r: [960, 330, 460, 300], seed: 52 }, { k: 'A13', r: [1500, 330, 460, 300], rot: 0.02, in: 0.65, seed: 53 }, { k: 'A06', r: [420, 760, 460, 300], rot: 0.03, in: 1.3, seed: 54 }, { empty: true, r: [960, 760, 460, 300], seed: 55 }, { k: 'A10', r: [1500, 760, 460, 300], rot: -0.02, in: 1.95, seed: 56 }], label: 'Break · a page with gaps' }),
+          S('34', 183.02, 188.2, { plate: 'A12', trans: 'cloud', fade: 0.7, kb: [1.08, 0.6, 0.4, 1.18, 0.66, 0.36], wash: [0.7, 0.3, 2.4, 4.6, 260], label: 'Break · the hem disappears' }),
+          S('35', 188.2, 192.75, { plate: 'C05', span: [0, 4.3], kb: [1.06, 0.5, 0.45, 1.12, 0.5, 0.45], blinds: 0.3, label: 'Break · curtain' }),
+          S('36', 192.75, 198.58, { plate: 'C02', trans: 'flash', fade: 0.35, step: 2, smear: [-26, 0], kb: [1.08, 0.58, 0.42, 1.14, 0.6, 0.4], ly: ['l', 880], lyW: 800, dashes: true, label: 'Ch2 · pines (step print)' }),
+          S('37', 198.58, 203.1, { plate: 'C03', kb: [1.22, 0.7, 0.4, 1.3, 0.7, 0.38], ly: ['l', 880], lyW: 780, accents: 'left', label: 'Ch2 · train, closer' }),
+          S('38', 203.1, 208.28, { kind: 'split', a: 'A16', b: 'A05', kbA: [1.2, 0.4, 0.5], kbB: [1.15, 0.5, 0.45], ly: ['c', 990], label: 'Ch2 · letters / curtain' }),
+          S('39', 208.28, 213.48, { plate: 'A17', trans: 'burn', fade: 0.5, kb: [1.04, 0.4, 0.5, 1.12, 0.38, 0.5], ly: ['r', 900], lyW: 820, wash: [0.38, 0.45, 3.2, 5.0, 300], label: 'Ch2 · she turns away' }),
+          S('40', 213.48, 218.66, { plate: 'C11', kb: [1.26, 0.42, 0.42, 1.32, 0.42, 0.4], ly: ['l', 220], lyW: 720, accents: 'right', label: 'Ch2 · him, closer' }),
+          S('41', 218.66, 223.84, { kind: 'page', page: 'cream', trans: 'turn', fade: 0.9, cam: [1.02, 960, 520, 1.1, 960, 480], items: [{ k: 'A10', r: [960, 370, 880, 495], rot: -0.02, b: 'white', out: 3.0, outDur: 2.0, seed: 61, cap: ['Nha Trang, mùa gió', 0, 300, 48], capAt: 0.8 }], ly: ['c', 990], lyInk: 'dark', label: 'Ch2 · the beach print fades' }),
+          S('42', 223.84, 226.44, { plate: 'C05', span: [2.4, 6.0], kb: [1.06, 0.5, 0.45, 1.1, 0.5, 0.45], label: 'Ch2 · curtain' }),
+          S('43', 226.44, 232.27, { plate: 'C07', trans: 'cloud', fade: 0.6, kb: [1.16, 0.38, 0.5, 1.22, 0.36, 0.5], ly: ['r', 940], lyW: 780, label: 'Ch2 · rain shelter' }),
+          S('44', 232.27, 236.8, { plate: 'A14', kb: [1.04, 0.55, 0.4, 1.1, 0.58, 0.4], ly: ['l', 940], lyW: 780, focus: [[0, 0.7], [1.6, 0]], label: 'Ch2 · her, eyes closed' }),
+          S('45', 236.8, 241.97, { plate: 'C09', trans: 'cloud', fade: 0.6, kb: [1.14, 0.55, 0.45, 1.2, 0.58, 0.45], ly: ['l', 960], lyW: 860, label: 'Ch2 · empty frames' }),
+          S('46', 241.97, 249.1, { plate: 'C04', kb: [1.06, 0.55, 0.45, 1.14, 0.58, 0.42], ly: ['l', 220], lyW: 900, wash: [0.57, 0.42, 4.0, 6.6, 220], stamp: "'73 1 9", label: 'Ch2 · the beach, she fades' }),
+          S('47', 249.1, 254.28, { kind: 'tri', panels: ['A03', 'A22', 'A24'], pfocus: [[0.62, 0.45], [0.7, 0.5], [0.45, 0.45]], trans: 'burn', fade: 0.6, dashes: true, label: 'Bridge · three glimpses' }),
+          S('48', 254.28, 259.48, { plate: 'C06', step: 3, smear: [-40, 0], kb: [1.1, 0.4, 0.45, 1.16, 0.38, 0.45], hand: 1.6, dashes: true, label: 'Bridge · market (step print)' }),
+          S('49', 259.48, 264.66, { kind: 'page', page: 'black', trans: 'turn', fade: 0.8, cam: [1.0, 960, 540, 1.1, 960, 540], items: [{ k: 'A03', r: [300, 330, 380, 250], out: 0.8, seed: 71 }, { empty: true, r: [740, 330, 380, 250], seed: 72 }, { empty: true, r: [1180, 330, 380, 250], seed: 73 }, { k: 'A22', r: [1620, 330, 380, 250], out: 2.4, seed: 74 }, { empty: true, r: [300, 720, 380, 250], seed: 75 }, { k: 'A14', r: [740, 720, 380, 250], out: 1.6, seed: 76 }, { empty: true, r: [1180, 720, 380, 250], seed: 77 }, { k: 'A21', r: [1620, 720, 380, 250], out: 3.2, seed: 78 }], dashes: true, label: 'Bridge · the album empties' }),
+          S('50', 264.66, 270.49, { plate: 'A25', trans: 'cloud', fade: 0.7, kb: [1.14, 0.5, 0.6, 1.3, 0.5, 0.62], fog: 0.16, dashes: true, label: 'Bridge · he walks into the fog' }),
+          S('51', 270.49, 276.32, { plate: 'C03', trans: 'flash', fade: 0.35, kb: [1.04, 0.6, 0.45, 1.1, 0.62, 0.45], ly: ['l', 900], lyW: 860, dashes: true, label: 'Ch3 · train window' }),
+          S('52', 276.32, 280.85, { plate: 'A23', kb: [1.1, 0.5, 0.55, 1.2, 0.5, 0.6], ly: ['r', 200], lyW: 700, fog: 0.12, label: 'Ch3 · the pass' }),
+          S('53', 280.85, 286.0, { plate: 'A18', kb: [1.04, 0.55, 0.5, 1.14, 0.6, 0.5], ly: ['l', 960], lyW: 900, at: [0.18, 0.3], label: 'Ch3 · the empty wall' }),
+          S('54', 286.0, 291.18, { plate: 'A16', trans: 'cloud', fade: 0.5, kb: [1.14, 0.4, 0.5, 1.24, 0.38, 0.55], ly: ['r', 230], lyW: 760, label: 'Ch3 · letters' }),
+          S('55', 291.18, 296.36, { plate: 'A06', kb: [1.04, 0.3, 0.45, 1.12, 0.26, 0.45], ly: ['r', 960], lyW: 1000, step: 2, smear: [-20, 0], label: 'Ch3 · market' }),
+          S('56', 296.36, 301.56, { kind: 'page', page: 'cream', trans: 'turn', fade: 0.9, cam: [1.02, 960, 520, 1.1, 960, 480], items: [{ k: 'A03', r: [960, 370, 860, 484], rot: 0.015, out: 2.6, outDur: 2.2, seed: 81, cap: ['Đà Lạt', 0, 296, 50], capAt: 0.6 }], ly: ['c', 990], lyInk: 'dark', label: 'Ch3 · her print turns white' }),
+          S('57', 301.56, 304.13, { plate: 'C10', trans: 'cloud', fade: 0.8, kb: [1.06, 0.5, 0.5, 1.1, 0.5, 0.5], label: 'Ch3 · lake' }),
+          S('58', 304.13, 309.94, { plate: 'A19', trans: 'burn', fade: 0.6, kb: [1.04, 0.42, 0.45, 1.12, 0.4, 0.45], ly: ['r', 280], lyW: 760, accents: 'right', label: 'Ch3 · him, old' }),
+          S('59', 309.94, 314.49, { plate: 'C12', kb: [1.06, 0.45, 0.5, 1.12, 0.48, 0.55], ly: ['r', 280], lyW: 760, label: 'Ch3 · he turns a page' }),
+          S('60', 314.49, 322.27, { plate: 'A01', trans: 'cloud', fade: 0.6, kb: [1.04, 0.55, 0.5, 1.6, 0.69, 0.4], ly: ['l', 990], lyW: 1100, label: 'Ch3 · into the empty slot' }),
+          S('61', 322.27, 330.79, { plate: 'A22', kb: [1.06, 0.65, 0.5, 1.16, 0.72, 0.5], ly: ['l', 300], lyW: 1000, wash: [0.71, 0.5, 3.4, 6.6, 220], at: [0.2, 0.3], label: 'Outro · the last light takes her' }),
+          S('62', 330.79, DURATION, { kind: 'page', page: 'black', trans: 'cloud', fade: 1.4, cam: [1.12, 960, 470, 1.0, 960, 540], hand: 0.4, exp: -1, items: [{ empty: true, r: [960, 478, 1100, 640], seed: 9 }], endCard: true, label: 'Coda · the empty slot' }),
+        ]
+        SHOTS.forEach((s, i) => { if (i > 0) { s.from = snapBeat(s.from); SHOTS[i - 1].to = s.from } })
+        const shotIndexAt = (t) => { let i = 0; for (let s = 0; s < SHOTS.length; s++) if (SHOTS[s].from <= t) i = s; return i }
+        const shotTime = (sh, t) => {
+          let lt = Math.max(0, t - sh.from)
+          if (sh.freeze && lt >= sh.freeze[0]) lt = lt < sh.freeze[1] ? sh.freeze[0] : lt - (sh.freeze[1] - sh.freeze[0])
+          if (sh.step) { const st = sh.step / FPS; lt = Math.floor(lt / st) * st }
+          return sh.from + lt
+        }
+
+        /* ------------------------------------------------------------------ */
+        /* Plate drawing                                                       */
+        /* ------------------------------------------------------------------ */
+        const plateXform = (P, s, fx, fy, jx = 0, jy = 0, rect = [0, 0, W, H]) => {
+          const [rx, ry, rw, rh] = rect
+          const cover = Math.max(rw / P.w, rh / P.h) * s
+          const dw = P.w * cover, dh = P.h * cover
+          const dx = clamp(rx + rw / 2 - fx * dw + jx, rx + rw - dw, rx)
+          const dy = clamp(ry + rh / 2 - fy * dh + jy, ry + rh - dh, ry)
+          return { dx, dy, dw, dh }
+        }
+        // Handheld: slow breathing drift + a little operator jitter (deterministic).
+        const handheld = (t, amt = 1) => {
+          const f = Math.floor(t * FPS)
+          const x = (Math.sin(t * 0.83) * 7 + Math.sin(t * 2.1 + 1.3) * 3 + (hash(f * 0.37) - 0.5) * 1.6) * amt
+          const y = (Math.sin(t * 0.61 + 2) * 5 + Math.sin(t * 1.7 + 0.4) * 2.4 + (hash(f * 0.91 + 3) - 0.5) * 1.2) * amt
+          return [x, y]
+        }
+        const shotKb = (sh, t) => {
+          if (sh.jump) {
+            const seg = Math.max(0, Math.floor((t - sh.from) / BAR)), j = sh.jump[seg % sh.jump.length]
+            const k = ((t - sh.from) % BAR) / BAR
+            return [j[0] * (1 + 0.02 * k), j[1], j[2]]
+          }
+          const k = easeSine(inv(sh.from, sh.to, t)), kb = sh.kb
+          return [lerp(kb[0], kb[3], k), lerp(kb[1], kb[4], k), lerp(kb[2], kb[5], k)]
+        }
+        const shotXform = (sh, P, t, rect, kb) => {
+          let s, fx, fy
+          if (kb) { const k = easeSine(inv(sh.from, sh.to, t)); s = kb[0] * (1 + 0.06 * k); fx = kb[1]; fy = kb[2] } else [s, fx, fy] = shotKb(sh, t)
+          const [jx, jy] = handheld(t, (sh.hand ?? 1) * (sh.mem ? 1.6 : 1))
+          return plateXform(P, s, fx, fy, jx, jy, rect)
+        }
+        const toScreen = (x, u, v) => [x.dx + u * x.dw, x.dy + v * x.dh]
+        const softOf = (P) => {
+          if (!P.isVideo) return P.soft
+          vsctx.drawImage(P.video, 0, 0, vsoft.width, vsoft.height)
+          return vsoft
+        }
+        const focusAt = (sh, t) => {
+          if (!sh.focus) return 0
+          const lt = t - sh.from, f = sh.focus
+          if (lt <= f[0][0]) return f[0][1]
+          for (let i = 0; i < f.length - 1; i++) if (lt < f[i + 1][0]) return lerp(f[i][1], f[i + 1][1], easeInOut(inv(f[i][0], f[i + 1][0], lt)))
+          return f[f.length - 1][1]
+        }
+        const drawPlate = (g, P, x, alpha = 1, img = P.graded) => {
+          if (alpha <= 0.002 || !img) return
+          g.globalAlpha = alpha
+          g.drawImage(img, x.dx, x.dy, x.dw, x.dh)
+          g.globalAlpha = 1
+        }
+        // Clips join the stills' album stocks: saturation pull, tint soft-light, lifted blacks, highlights capped at paper white.
+        const VTINT = { sepia: [196, 146, 92], kodak: [214, 152, 118], teal: [108, 146, 148], mono: [156, 146, 128] }
+        const VSAT = { sepia: 0.55, kodak: 0.34, teal: 0.48, mono: 0.9 }
+        const gradeVideo = (g, P, rect = [0, 0, W, H], tint = P.tint) => {
+          const [rx, ry, rw, rh] = rect
+          g.save()
+          g.globalCompositeOperation = 'saturation'; g.globalAlpha = VSAT[tint] ?? 0.4
+          g.fillStyle = 'rgb(128,128,128)'; g.fillRect(rx, ry, rw, rh)
+          g.globalCompositeOperation = 'soft-light'; g.globalAlpha = tint === 'mono' ? 0.3 : 0.5
+          g.fillStyle = rgba(VTINT[tint] || VTINT.sepia, 1); g.fillRect(rx, ry, rw, rh)
+          g.globalCompositeOperation = 'lighten'; g.globalAlpha = 1
+          g.fillStyle = tint === 'teal' ? 'rgb(26,32,34)' : 'rgb(36,28,22)'; g.fillRect(rx, ry, rw, rh)
+          g.globalCompositeOperation = 'darken'
+          g.fillStyle = 'rgb(240,228,204)'; g.fillRect(rx, ry, rw, rh)
+          g.restore()
+        }
+        const drawSource = (g, sh, P, x, t, rect = [0, 0, W, H], tint) => {
+          drawPlate(g, P, x)
+          if (P.isVideo) gradeVideo(g, P, rect, tint || sh.tint || P.tint)
+          const blur = focusAt(sh, t)
+          if (blur > 0.01) drawPlate(g, P, x, clamp(blur), softOf(P))
+          if (sh.tilt) {
+            tctx.clearRect(0, 0, W, H)
+            tctx.globalCompositeOperation = 'source-over'
+            tctx.drawImage(softOf(P), x.dx, x.dy, x.dw, x.dh)
+            tctx.globalCompositeOperation = 'destination-out'
+            const cy = x.dy + sh.tilt.v * x.dh, hw = sh.tilt.w * x.dh
+            const lg = tctx.createLinearGradient(0, cy - hw * 1.6, 0, cy + hw * 1.6)
+            lg.addColorStop(0, 'rgba(0,0,0,0)'); lg.addColorStop(0.32, 'rgba(0,0,0,1)'); lg.addColorStop(0.68, 'rgba(0,0,0,1)'); lg.addColorStop(1, 'rgba(0,0,0,0)')
+            tctx.fillStyle = lg; tctx.fillRect(0, 0, W, H)
+            tctx.globalCompositeOperation = 'source-over'
+            g.save(); g.beginPath(); g.rect(...rect); g.clip(); g.drawImage(tmp, 0, 0); g.restore()
+          }
+        }
+        const drawBright = (g, P, x, alpha) => {
+          if (alpha <= 0.002 || P.isVideo) return
+          g.save(); g.globalCompositeOperation = 'screen'; g.globalAlpha = clamp(alpha); g.drawImage(P.bright, x.dx, x.dy, x.dw, x.dh); g.restore()
+        }
+        const drawRays = (g, P, x, sx, sy, strength) => {
+          if (strength <= 0.01 || P.isVideo) return
+          g.save(); g.globalCompositeOperation = 'lighter'
+          for (let i = 1; i <= 7; i++) {
+            const sc = 1 + i * 0.055 * strength
+            g.globalAlpha = 0.07 * strength * (1 - i / 8)
+            g.drawImage(P.bright, sx - (sx - x.dx) * sc, sy - (sy - x.dy) * sc, x.dw * sc, x.dh * sc)
+          }
+          g.restore()
+        }
+        const drawGlow = (g, sx, sy, r, rgb, a, op = 'screen') => {
+          if (a <= 0.002) return
+          g.save(); g.globalCompositeOperation = op
+          const grad = g.createRadialGradient(sx, sy, 0, sx, sy, r)
+          grad.addColorStop(0, rgba(rgb, a)); grad.addColorStop(0.4, rgba(rgb, a * 0.35)); grad.addColorStop(1, rgba(rgb, 0))
+          g.fillStyle = grad; g.fillRect(sx - r, sy - r, r * 2, r * 2); g.restore()
+        }
+        const drawHalftone = (g, P, x, { cell = 14, rgb = C.coral, alpha = 0.3, scale = 1, gamma = 1.4, op = 'screen' } = {}) => {
+          if (alpha <= 0.003 || !P.luma) return
+          g.save(); g.globalCompositeOperation = op; g.globalAlpha = clamp(alpha); g.fillStyle = rgba(rgb, 1); g.beginPath()
+          const rows = Math.ceil(H / (cell * 0.866)) + 1, cols = Math.ceil(W / cell) + 1
+          for (let r = 0; r < rows; r++) {
+            const sy = r * cell * 0.866, off = r % 2 ? cell / 2 : 0
+            const v = (sy - x.dy) / x.dh
+            if (v < 0 || v >= 1) continue
+            const row = ((v * P.gh) | 0) * P.gw
+            for (let c = 0; c < cols; c++) {
+              const sx = c * cell + off, u = (sx - x.dx) / x.dw
+              if (u < 0 || u >= 1) continue
+              const rad = cell * 0.56 * Math.pow(P.luma[row + ((u * P.gw) | 0)], gamma) * scale
+              if (rad < 0.6) continue
+              g.moveTo(sx + rad, sy); g.arc(sx, sy, rad, 0, TAU)
+            }
+          }
+          g.fill(); g.restore()
+        }
+        const drawFog = (g, t, texture, y, h, alpha, speed, tileW = 2600) => {
+          if (!texture || alpha <= 0.003) return
+          const off = (((t * speed) % tileW) + tileW) % tileW
+          g.save(); g.globalAlpha = alpha; g.drawImage(texture, -off, y, tileW, h); g.drawImage(texture, -off + tileW, y, tileW, h); g.restore()
+        }
+        const drawMotes = (g, t, alpha = 1, box = [0, W, 0, H]) => {
+          if (alpha <= 0.01) return
+          g.save(); g.fillStyle = 'rgb(255,226,190)'
+          const bw = box[1] - box[0], bh = box[3] - box[2]
+          for (let i = 0; i < 60; i++) {
+            const h1 = hash(i * 2.13), h2 = hash(i * 5.71), h3 = hash(i * 9.37)
+            const x = box[0] + ((((h1 * bw + t * (h3 - 0.5) * 12 + Math.sin(t * 0.3 + i) * 22) % bw) + bw) % bw)
+            const y = box[2] + ((((h2 * bh - t * (4 + 8 * h3)) % bh) + bh) % bh)
+            const r = 0.8 + h3 * 2
+            g.globalAlpha = alpha * (0.08 + 0.26 * Math.sin(t * 0.8 + i * 2.1) ** 2)
+            g.fillRect(x, y, r, r)
+          }
+          g.restore()
+        }
+        const drawBokeh = (g, t, { n = 10, seed = 1, box = [0, W, 0, H], size = [30, 110], alpha = 0.08, rise = 5, pink = 0.5 }) => {
+          if (alpha <= 0.003) return
+          const e = energy(t)
+          g.save(); g.globalCompositeOperation = 'screen'
+          for (let i = 0; i < n; i++) {
+            const h1 = hash(seed * 13.1 + i * 1.7), h2 = hash(seed * 7.3 + i * 3.1), h3 = hash(seed * 3.9 + i * 5.3)
+            const bw = box[1] - box[0], bh = box[3] - box[2]
+            const x = box[0] + h1 * bw + Math.sin(t * 0.07 + i) * 30
+            const y = box[2] + ((((h2 * bh - t * rise * (0.5 + h3)) % bh) + bh) % bh)
+            const r = lerp(size[0], size[1], h3) * 0.5
+            g.globalAlpha = alpha * (0.45 + 0.55 * Math.sin(t * 0.35 + i * 1.7) ** 2) * (0.7 + 0.6 * e)
+            g.drawImage(h2 < pink ? tex.bokehPink : tex.bokehGold, x - r, y - r, r * 2, r * 2)
+          }
+          g.restore()
+        }
+        const flicker = (t) => 0.86 + 0.1 * hash(Math.floor(t * 24) * 1.7) + 0.04 * Math.sin(t * 7.3)
+        // Venetian-blind light: warm diagonal slats sliding slowly across the frame.
+        const drawBlinds = (g, t, a, rgb = C.gold) => { // window-light slats
+          if (a <= 0.01) return
+          g.save(); g.globalCompositeOperation = 'soft-light'
+          for (let i = 0; i < 9; i++) {
+            const y = ((i * 150 + t * 16) % (H + 300)) - 150
+            const lg = g.createLinearGradient(0, y, 0, y + 64)
+            lg.addColorStop(0, rgba(rgb, 0)); lg.addColorStop(0.5, rgba(rgb, 0.55 * a)); lg.addColorStop(1, rgba(rgb, 0))
+            g.fillStyle = lg; g.setTransform(1, 0, -0.32, 1, 0, 0); g.fillRect(-400, y, W + 800, 64)
+          }
+          g.setTransform(1, 0, 0, 1, 0, 0); g.restore()
+        }
+        // Neon spill: a coloured glow that breathes on the beat (sign light falling on the scene).
+        const drawNeon = (g, t, x, spec) => {
+          const [u, v, col] = spec
+          const [sx, sy] = toScreen(x, u, v)
+          const rgb = col === 'cyan' ? C.cyan : C.neon
+          const buzz = 0.85 + 0.15 * hash(Math.floor(t * 12) * 0.71)
+          drawGlow(g, sx, sy, 760, rgb, (0.16 + 0.1 * beatPulse(t)) * buzz)
+          drawGlow(g, sx, sy, 220, rgb, 0.22 * buzz)
+        }
+        // Foreground obstruction: an out-of-focus shape (a wall edge, a glass, a shoulder) drifting across one side.
+        const drawFG = (g, t, sh) => {
+          const fg = sh.fg, s = fg.side
+          fgctx.clearRect(0, 0, 192, 108)
+          const drift = Math.sin((t - sh.from) * 0.5) * 6 + (t - sh.from) * 1.4 * (s === 'l' ? -1 : 1)
+          fgctx.fillStyle = rgba(fg.rgb, 0.92)
+          fgctx.beginPath()
+          if (s === 'l') fgctx.ellipse(-8 + drift, 64, 46, 80, 0.1, 0, TAU)
+          else if (s === 'r') fgctx.ellipse(200 + drift, 60, 44, 78, -0.1, 0, TAU)
+          else fgctx.ellipse(96 + drift, 126, 120, 34, 0, 0, TAU)
+          fgctx.fill()
+          fgctx.fillStyle = rgba(C.tangerine, 0.18)
+          fgctx.beginPath(); fgctx.ellipse(s === 'l' ? 30 + drift : 162 + drift, 40, 6, 30, 0, 0, TAU); fgctx.fill()
+          g.save(); g.imageSmoothingQuality = 'high'; g.globalAlpha = 0.9 * smooth(sh.from, sh.from + 0.4, t); g.drawImage(fgc, 0, 0, W, H); g.restore()
+        }
+        // Point-and-shoot flash pop at freeze frames and flash cuts.
+        const drawFlashPop = (g, k) => {
+          if (k <= 0.003) return
+          g.save(); g.globalCompositeOperation = 'screen'; g.globalAlpha = clamp(k); g.fillStyle = 'rgb(255,246,236)'; g.fillRect(0, 0, W, H); g.restore()
+        }
+        // Uneven exposure: one side of the print is hotter, like a hand-dodged enlargement or a leaky back.
+        const drawExposure = (g, t, sh, rect = [0, 0, W, H]) => {
+          const [rx, ry, rw, rh] = rect
+          const h = hash(parseInt(sh.id, 10) * 1.37 + 0.2)
+          const side = sh.exp ?? (h < 0.5 ? -1 : 1)
+          const amt = sh.expAmt ?? (0.12 + 0.12 * hash(parseInt(sh.id, 10) * 3.1))
+          const breathe = 0.85 + 0.15 * Math.sin(t * 0.7 + h * 6)
+          const x0 = side < 0 ? rx : rx + rw
+          const lg = g.createLinearGradient(x0, 0, side < 0 ? rx + rw * 0.7 : rx + rw * 0.3, 0)
+          lg.addColorStop(0, `rgba(255,236,206,${(amt * breathe).toFixed(3)})`); lg.addColorStop(1, 'rgba(255,236,206,0)')
+          g.save(); g.globalCompositeOperation = 'screen'; g.fillStyle = lg; g.fillRect(rx, ry, rw, rh)
+          // the opposite corner sinks, a little under-developed
+          const cx = side < 0 ? rx + rw : rx, cy = ry + rh
+          const rg = g.createRadialGradient(cx, cy, 0, cx, cy, rw * 0.6)
+          rg.addColorStop(0, `rgba(30,18,10,${(amt * 1.6).toFixed(3)})`); rg.addColorStop(1, 'rgba(30,18,10,0)')
+          g.globalCompositeOperation = 'multiply'; g.fillStyle = rg; g.fillRect(rx, ry, rw, rh)
+          g.restore()
+        }
+        // Wash: overexposure blooms where she stands until she is gone into the light.
+        const drawWash = (g, t, sh, x) => {
+          const [u, v, a0, a1, r0] = sh.wash
+          const k = easeInOut(smooth(sh.from + a0, sh.from + a1, t))
+          if (k <= 0.003) return
+          const [sx, sy] = toScreen(x, u, v), r = (r0 || 260) * (0.6 + 1.4 * k)
+          g.save(); g.globalCompositeOperation = 'screen'
+          const gr = g.createRadialGradient(sx, sy, 0, sx, sy, r)
+          gr.addColorStop(0, `rgba(255,244,226,${(0.95 * k).toFixed(3)})`); gr.addColorStop(0.45, `rgba(255,236,210,${(0.6 * k).toFixed(3)})`); gr.addColorStop(1, 'rgba(255,236,210,0)')
+          g.fillStyle = gr; g.fillRect(sx - r, sy - r, r * 2, r * 2)
+          g.restore()
+        }
+        // Burnt / chemical edge: a warm uneven border like the print sat too long in the tray.
+        const drawBurnEdge = (g, t, rect = [0, 0, W, H], amt = 1) => {
+          const [rx, ry, rw, rh] = rect
+          g.save(); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 0.55 * amt
+          g.drawImage(tex.edge, rx, ry, rw, rh)
+          g.restore()
+        }
+
+        /* ------------------------------------------------------------------ */
+        /* Looks (per-shot atmosphere) and album layouts                       */
+        /* ------------------------------------------------------------------ */
+        const TINT_GLOW = { sepia: C.gold, kodak: C.coral, teal: [206, 214, 204], mono: [236, 226, 204] }
+        const drawMemory = (g, t, rect = [0, 0, W, H]) => {
+          const [rx, ry, rw, rh] = rect
+          g.save(); g.globalCompositeOperation = 'screen'; g.globalAlpha = 0.12 * (flicker(t) - 0.8) * 5; g.fillStyle = rgba(C.gold, 1); g.fillRect(rx, ry, rw, rh); g.restore()
+          g.save()
+          const v = g.createRadialGradient(rx + rw / 2, ry + rh / 2, Math.min(rw, rh) * 0.32, rx + rw / 2, ry + rh / 2, Math.max(rw, rh) * 0.7)
+          v.addColorStop(0, 'rgba(40,24,12,0)'); v.addColorStop(1, 'rgba(40,24,12,0.5)')
+          g.fillStyle = v; g.fillRect(rx, ry, rw, rh)
+          g.restore()
+        }
+        const applyLook = (g, sh, P, x, t) => {
+          const e = energy(t)
+          const tint = sh.tint || P.tint
+          const at = sh.at ? toScreen(x, sh.at[0], sh.at[1]) : null
+          drawBright(g, P, x, 0.16 + 0.12 * e)
+          if (at) {
+            drawRays(g, P, x, at[0], at[1], 0.4 + 0.3 * e)
+            drawGlow(g, at[0], at[1], 600, TINT_GLOW[tint] || C.gold, 0.12)
+            drawMotes(g, t, 0.6, [at[0] - 500, at[0] + 500, 0, H])
+          }
+          if (tint === 'kodak') drawBokeh(g, t, { n: 6, seed: 2, alpha: 0.04, pink: 0.3, box: [0, W, 0, H * 0.8] })
+          else if (tint === 'teal') drawFog(g, t, tex.fogWarm, H * 0.45, H * 0.6, 0.06, 10)
+          if (sh.fog) drawFog(g, t, tex.fogWarm, H * 0.2, H * 0.8, sh.fog, 14)
+          if (sh.blinds) drawBlinds(g, t, sh.blinds, C.gold)
+          if (sh.wash) drawWash(g, t, sh, x)
+          if (sh.mem) drawMemory(g, t)
+          if (sh.exp !== 0) drawExposure(g, t, sh)
+          if (sh.burn) drawBurnEdge(g, t, [0, 0, W, H], sh.burn)
+        }
+        const freezeFlash = (sh, t) => {
+          if (!sh.freeze) return 0
+          const lt = t - sh.from
+          if (lt < sh.freeze[0] || lt > sh.freeze[1]) return 0
+          return 0.85 * (1 - inv(sh.freeze[0], sh.freeze[0] + 0.32, lt)) ** 2
+        }
+        // A single plate shot (still or clip): Ken Burns / jump framing, handheld, step-print smear, freeze.
+        const drawPlateShot = (g, sh, t) => {
+          const P = plates[sh.plate]
+          if (!P) { g.fillStyle = INK; g.fillRect(0, 0, W, H); return }
+          const tt = shotTime(sh, t)
+          const x = shotXform(sh, P, tt, [0, 0, W, H])
+          g.save()
+          g.fillStyle = INK; g.fillRect(0, 0, W, H)
+          const ghosts = (img) => {
+            const sm = sh.smear || [-30, 0], st = sh.step / FPS, k = ((t - sh.from) % st) / st
+            g.globalCompositeOperation = 'lighten'
+            for (let j = 1; j <= 3; j++) { g.globalAlpha = (0.34 / j) * (1 - 0.4 * k); g.drawImage(img, x.dx + sm[0] * j * 0.6, x.dy + sm[1] * j * 0.6, x.dw, x.dh) }
+            g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1
+            return { st, k }
+          }
+          if (sh.step && P.isVideo) {
+            drawPlate(g, P, x); ghosts(P.video); gradeVideo(g, P, [0, 0, W, H], sh.tint || P.tint)
+          } else {
+            drawSource(g, sh, P, x, tt)
+            if (sh.step) { const { st, k } = ghosts(P.graded); const x2 = shotXform(sh, P, tt - st, [0, 0, W, H]); drawPlate(g, P, x2, 0.2 * (1 - k)) }
+          }
+          g.restore()
+          applyLook(g, sh, P, x, t)
+          if (sh.freeze) {
+            const lt = t - sh.from
+            if (lt >= sh.freeze[0] && lt <= sh.freeze[1]) {
+              g.save(); g.globalCompositeOperation = 'saturation'; g.globalAlpha = 0.25; g.fillStyle = 'rgb(128,128,128)'; g.fillRect(0, 0, W, H); g.restore()
+            }
+          }
+          return x
+        }
+        const drawInRect = (g, sh, key, t, rect, kb) => {
+          const P = plates[key]
+          g.save(); g.beginPath(); g.rect(...rect); g.clip()
+          g.fillStyle = INK; g.fillRect(...rect)
+          if (P) {
+            const tt = shotTime(sh, t)
+            const x = shotXform(sh, P, tt, rect, kb)
+            drawSource(g, { ...sh, tilt: null, focus: null }, P, x, tt, rect)
+            drawBright(g, P, x, 0.22)
+            drawExposure(g, t, sh, rect)
+          }
+          g.restore()
+        }
+        /* ---- the album: mounted prints, photo corners, empty slots, handwriting ---- */
+        const scallopPath = (g, x0, y0, w, h, r = 7) => {
+          const nx = Math.max(2, Math.round(w / (r * 2))), ny = Math.max(2, Math.round(h / (r * 2)))
+          const sx = w / nx, sy = h / ny
+          g.beginPath(); g.moveTo(x0, y0)
+          for (let i = 0; i < nx; i++) g.arc(x0 + sx * (i + 0.5), y0, sx / 2, Math.PI, 0)
+          for (let j = 0; j < ny; j++) g.arc(x0 + w, y0 + sy * (j + 0.5), sy / 2, -Math.PI / 2, Math.PI / 2)
+          for (let i = nx - 1; i >= 0; i--) g.arc(x0 + sx * (i + 0.5), y0 + h, sx / 2, 0, Math.PI)
+          for (let j = ny - 1; j >= 0; j--) g.arc(x0, y0 + sy * (j + 0.5), sy / 2, Math.PI / 2, Math.PI * 1.5)
+          g.closePath()
+        }
+        const drawCorners = (g, x0, y0, w, h, page, a = 1) => {
+          if (a <= 0.01) return
+          const s = Math.max(30, Math.min(54, Math.min(w, h) * 0.12))
+          const col = page === 'black' ? 'rgb(206,188,150)' : 'rgb(30,24,20)'
+          const cs = [[x0, y0, 1, 1], [x0 + w, y0, -1, 1], [x0 + w, y0 + h, -1, -1], [x0, y0 + h, 1, -1]]
+          g.save(); g.globalAlpha = a
+          g.shadowColor = 'rgba(0,0,0,0.45)'; g.shadowBlur = 6; g.shadowOffsetY = 2
+          g.fillStyle = col
+          cs.forEach(([cx, cy, sx, sy]) => {
+            g.beginPath(); g.moveTo(cx - sx * 6, cy - sy * 6); g.lineTo(cx + sx * s, cy - sy * 6); g.lineTo(cx - sx * 6, cy + sy * s); g.closePath(); g.fill()
+          })
+          g.shadowColor = 'transparent'; g.strokeStyle = page === 'black' ? 'rgba(255,244,214,0.45)' : 'rgba(255,255,255,0.2)'; g.lineWidth = 1.5
+          cs.forEach(([cx, cy, sx, sy]) => { g.beginPath(); g.moveTo(cx + sx * (s - 3), cy - sy * 3); g.lineTo(cx - sx * 3, cy + sy * (s - 3)); g.stroke() })
+          g.restore()
+        }
+        // Handwritten caption, written on left → right.
+        const drawHand = (g, text, x, y, size, rgb, k, align = 'left', rot = 0) => {
+          if (k <= 0.01) return
+          g.save(); g.translate(x, y); g.rotate(rot)
+          g.font = `500 ${size}px ${F.neon}`; g.textAlign = 'left'; g.textBaseline = 'alphabetic'
+          const w = g.measureText(text).width, x0 = align === 'center' ? -w / 2 : align === 'right' ? -w : 0
+          g.beginPath(); g.rect(x0 - 10, -size * 1.4, (w + 20) * clamp(k), size * 2.2); g.clip()
+          g.fillStyle = rgba(rgb, 0.88); g.fillText(text, x0, 0)
+          g.restore()
+        }
+        const drawPrint = (g, sh, it, t, page) => {
+          const lt = t - sh.from
+          const kin = it.in != null ? easeOut(smooth(it.in, it.in + 0.7, lt)) : 1
+          const kgone = it.out != null ? easeInOut(smooth(it.out, it.out + (it.outDur || 1.8), lt)) : 0
+          const [cx, cy, pw, ph] = it.r
+          const rot = (it.rot || 0) + (1 - kin) * 0.06
+          const bw = it.b === 'none' ? 0 : (it.bw ?? Math.round(Math.min(pw, ph) * 0.045))
+          const chin = it.chin || 0
+          const ox = -pw / 2 - bw, oy = -ph / 2 - bw, ow = pw + bw * 2, oh = ph + bw * 2 + chin
+          g.save(); g.translate(cx, cy + (1 - kin) * 36); g.rotate(rot)
+          if (it.empty || kgone > 0) {
+            // the page under a long-gone print: less sun-faded, with dried glue spots
+            g.save(); g.globalAlpha = it.empty ? 1 : kgone
+            g.fillStyle = page === 'black' ? 'rgba(10,8,6,0.5)' : 'rgba(246,236,210,0.6)'
+            g.fillRect(ox, oy, ow, oh)
+            const r = mulberry(it.seed || 5)
+            g.fillStyle = page === 'black' ? 'rgba(130,108,76,0.32)' : 'rgba(156,112,60,0.26)'
+            for (let i = 0; i < 4; i++) { g.beginPath(); g.ellipse(ox + ow * (0.15 + 0.7 * r()), oy + oh * (0.15 + 0.7 * r()), 10 + r() * 18, 6 + r() * 10, r() * 3, 0, TAU); g.fill() }
+            g.restore()
+          }
+          if (!it.empty && kgone < 1) {
+            // a fading / arriving print is drawn on its own layer so the photo and its paper fade together
+            const pa = kin * (1 - kgone), layered = pa < 0.995
+            let q = g
+            if (layered) { tctx.setTransform(1, 0, 0, 1, 0, 0); tctx.globalCompositeOperation = 'source-over'; tctx.globalAlpha = 1; tctx.clearRect(0, 0, W, H); tctx.setTransform(g.getTransform()); q = tctx }
+            q.save()
+            q.shadowColor = 'rgba(0,0,0,0.5)'; q.shadowBlur = 22; q.shadowOffsetY = 8
+            q.fillStyle = it.paper || 'rgb(228,218,196)'
+            if (it.b === 'scallop') { scallopPath(q, ox, oy, ow, oh); q.fill() } else q.fillRect(ox, oy, ow, oh)
+            q.shadowColor = 'transparent'
+            const rect = [-pw / 2, -ph / 2, pw, ph]
+            q.save(); q.beginPath(); q.rect(...rect); q.clip()
+            const P = plates[it.k]
+            if (P) {
+              const f = it.f || [1.0, 0.5, 0.5]
+              const k = easeSine(inv(sh.from, sh.to, t))
+              const x = plateXform(P, f[0] * (1 + (it.push ?? 0.04) * k), f[1], f[2], 0, 0, rect)
+              const tt = shotTime(sh, t)
+              drawSource(q, { ...sh, tilt: null, focus: null, tint: it.tint }, P, x, tt, rect)
+              drawBright(q, P, x, 0.16)
+              if (it.wash) drawWash(q, t, { from: sh.from, wash: it.wash }, x)
+              q.globalCompositeOperation = 'screen'; q.fillStyle = `rgba(236,222,196,${it.fade ?? 0.1})`; q.fillRect(...rect)
+              q.globalCompositeOperation = 'source-over'
+              drawExposure(q, t, { id: String(it.seed || 3), exp: it.exp, expAmt: it.expAmt }, rect)
+              drawBurnEdge(q, t, rect, it.burn ?? 0.5)
+            }
+            q.restore()
+            if (it.stamp) { q.font = `600 22px ${F.body}`; q.fillStyle = 'rgba(90,70,56,0.7)'; q.textAlign = 'right'; q.fillText(it.stamp, ox + ow - bw - 4, oy + oh - (chin ? chin * 0.4 : 4)) }
+            q.restore()
+            if (layered) {
+              tctx.setTransform(1, 0, 0, 1, 0, 0)
+              g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = pa; g.drawImage(tmp, 0, 0); g.restore()
+            }
+          }
+          if (it.corners !== false) drawCorners(g, ox, oy, ow, oh, page, kin)
+          g.restore()
+          if (it.cap) {
+            const [text, dx, dy, size = 44, align = 'center'] = it.cap
+            const ck = smooth(it.capAt ?? 0.6, (it.capAt ?? 0.6) + 1.3, lt)
+            drawHand(g, text, cx + dx, cy + dy, size, page === 'black' ? [236, 226, 204] : [64, 46, 36], ck, align, (it.rot || 0) * 0.5)
+          }
+        }
+        const KINDS = {
+          // An album page: aged paper, mounted prints (stills or clips), empty slots, handwriting; slow camera over it.
+          page (g, sh, t) {
+            const k = easeSine(inv(sh.from, sh.to, t))
+            const cam = sh.cam || [1.0, 960, 540, 1.06, 960, 540]
+            const s = lerp(cam[0], cam[3], k), cx = lerp(cam[1], cam[4], k), cy = lerp(cam[2], cam[5], k)
+            const [jx, jy] = handheld(t, sh.hand ?? 0.5)
+            const pg = sh.page || 'cream'
+            g.save()
+            g.fillStyle = INK; g.fillRect(0, 0, W, H)
+            g.translate(W / 2 + jx, H / 2 + jy); g.rotate(sh.prot || 0); g.scale(s, s); g.translate(-cx, -cy)
+            g.drawImage(pg === 'black' ? tex.paperBlack : tex.paperCream, -160, -120, W + 320, H + 240)
+            ;(sh.items || []).forEach((it) => drawPrint(g, sh, it, t, pg))
+            if (sh.note) { const [text, nx, ny, size = 46, at = 0.8, rot = -0.03] = sh.note; drawHand(g, text, nx, ny, size, pg === 'black' ? [236, 226, 204] : [64, 46, 36], smooth(at, at + 1.6, t - sh.from), 'center', rot) }
+            g.restore()
+            if (sh.exp !== 0) drawExposure(g, t, sh)
+            if (sh.mem) drawMemory(g, t)
+            if (sh.blinds) drawBlinds(g, t, sh.blinds, C.gold)
+          },
+          // Two prints side by side on black album paper; the second slides up on the beat.
+          split (g, sh, t) {
+            g.drawImage(tex.paperBlack, 0, 0, W, H)
+            const lt = t - sh.from, gap = 16, hw = (W - gap) / 2
+            drawInRect(g, sh, sh.a, t, [0, 0, hw, H], sh.kbA)
+            const k = easeOut(smooth(0.46, 0.95, lt))
+            drawInRect(g, sh, sh.b, t, [hw + gap, (1 - k) * H, hw, H], sh.kbB)
+          },
+          // Three vertical crops revealed on consecutive beats.
+          tri (g, sh, t) {
+            g.drawImage(tex.paperBlack, 0, 0, W, H)
+            const lt = t - sh.from, gap = 14, pw = (W - gap * 2) / 3
+            sh.panels.forEach((key, i) => {
+              const k = easeOut(smooth(i * 0.65, i * 0.65 + 0.35, lt))
+              if (k <= 0) return
+              const rect = [i * (pw + gap), 0, pw, H]
+              const f = sh.pfocus[i]
+              g.save(); g.globalAlpha = k
+              if (key) drawInRect(g, sh, key, t, rect, [1.0 + 0.04 * i, f[0], f[1]])
+              g.restore()
+              if (!key) drawCorners(g, rect[0] + 60, 180, pw - 120, H - 360, 'black', k)
+            })
+          },
+          // A contact strip sliding across black paper.
+          strip (g, sh, t) {
+            const lt = t - sh.from
+            g.drawImage(tex.paperBlack, 0, 0, W, H)
+            const fh = 420, fw = 630, gap = 34, bandY = (H - fh - 120) / 2, n = sh.frames.length
+            const total = n * (fw + gap)
+            const off = -lt * 120 - 120
+            g.save(); g.rotate(-0.035); g.translate(0, 40)
+            g.fillStyle = 'rgb(26,20,16)'; g.fillRect(-100, bandY, W + 200, fh + 120)
+            for (let i = 0; i < 2; i++) {
+              const y = i ? bandY + fh + 84 : bandY + 14
+              g.fillStyle = 'rgba(226,212,184,0.8)'
+              const o = ((off % 46) + 46) % 46
+              for (let s = -1; s < W / 46 + 6; s++) { g.beginPath(); g.roundRect(s * 46 + o - 46, y, 24, 18, 4); g.fill() }
+            }
+            sh.frames.forEach((key, i) => {
+              const P = plates[key]
+              const fx = ((i * (fw + gap) + off) % total + total) % total - fw
+              if (fx > W + fw) return
+              const rect = [fx, bandY + 60, fw, fh]
+              if (P) {
+                g.save(); g.beginPath(); g.rect(...rect); g.clip()
+                const x = plateXform(P, 1.0, 0.5, 0.45, 0, 0, rect)
+                g.drawImage(P.graded, x.dx, x.dy, x.dw, x.dh)
+                g.restore()
+              } else { g.fillStyle = 'rgb(12,10,8)'; g.fillRect(...rect) }
+              g.font = `600 17px ${F.body}`; g.fillStyle = 'rgba(232,170,96,0.8)'; g.textAlign = 'left'
+              g.fillText(`${12 + i}A  ▸  KODAK 5063`, fx + 8, bandY + 52)
+            })
+            g.restore()
+          },
+        }
+        const drawScene = (g, sh, t) => {
+          if (sh.kind) KINDS[sh.kind](g, sh, t)
+          else drawPlateShot(g, sh, t)
+          if (sh.fg) drawFG(g, t, sh)
+          drawFlashPop(g, freezeFlash(sh, t))
+        }
+
+        /* ------------------------------------------------------------------ */
+        /* Transitions: burn, cloud (Tình / Quen Thôi) + flash, blinds, whip smear */
+        /* ------------------------------------------------------------------ */
+        const compositeTransition = (type, k, t) => {
+          if (type === 'burn') {
+            // the switch happens under the brightest part of the leak, so two figures never double-expose
+            ctx.globalAlpha = smooth(0.44, 0.56, k); ctx.drawImage(buf, 0, 0); ctx.globalAlpha = 1
+            const a = Math.sin(Math.PI * k), bx = W * (0.2 + 0.6 * hash(Math.floor(t)))
+            drawGlow(ctx, bx, H * 0.4, 1500 * (0.4 + k), [232, 140, 70], 0.8 * a, 'lighter')
+            drawGlow(ctx, bx, H * 0.4, 700 * (0.4 + k), [255, 226, 184], 0.6 * a, 'lighter')
+          } else if (type === 'cloud') {
+            const e = easeInOut(k)
+            mctx.globalCompositeOperation = 'source-over'; mctx.clearRect(0, 0, W, H); mctx.drawImage(buf, 0, 0)
+            mctx.globalCompositeOperation = 'destination-in'
+            tctx.globalCompositeOperation = 'source-over'; tctx.clearRect(0, 0, W, H)
+            tctx.globalAlpha = clamp(e * 1.6); tctx.drawImage(tex.dissolve, -k * 300, 0, W + 600, H)
+            tctx.globalAlpha = clamp((e - 0.35) * 1.6); tctx.fillStyle = '#fff'; tctx.fillRect(0, 0, W, H)
+            tctx.globalAlpha = 1
+            mctx.drawImage(tmp, 0, 0); mctx.globalCompositeOperation = 'source-over'
+            ctx.drawImage(mask, 0, 0)
+            drawFog(ctx, t, tex.fogWarm, H * 0.2, H * 0.8, 0.25 * Math.sin(Math.PI * k), 40)
+          } else if (type === 'flash') {
+            ctx.globalAlpha = smooth(0.4, 0.62, k); ctx.drawImage(buf, 0, 0); ctx.globalAlpha = 1
+            drawFlashPop(ctx, Math.sin(Math.PI * clamp(k * 1.15)) ** 0.8 * 0.95)
+          } else if (type === 'blinds') {
+            const n = 14, sh = H / n
+            ctx.save(); ctx.beginPath()
+            for (let i = 0; i < n; i++) { const kk = easeInOut(clamp(k * 1.7 - (i % 2 ? 0.35 : 0) - i * 0.02)); ctx.rect(0, i * sh, W, sh * kk) }
+            ctx.clip(); ctx.drawImage(buf, 0, 0); ctx.restore()
+            ctx.save(); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.5 * Math.sin(Math.PI * k)
+            for (let i = 0; i < n; i++) { const kk = easeInOut(clamp(k * 1.7 - (i % 2 ? 0.35 : 0) - i * 0.02)); ctx.fillStyle = rgba(C.neon, 1); ctx.fillRect(0, i * sh + sh * kk - 2, W, 2) }
+            ctx.restore()
+          } else if (type === 'turn') {
+            // page turn: the old page folds away to the left, its shadow sweeping over the new one
+            const e = easeInOut(k)
+            tctx.globalCompositeOperation = 'source-over'; tctx.clearRect(0, 0, W, H); tctx.drawImage(ctx.canvas, 0, 0)
+            ctx.drawImage(buf, 0, 0)
+            const edge = W * (1 - e)
+            const sh = ctx.createLinearGradient(edge, 0, edge + 260, 0)
+            sh.addColorStop(0, `rgba(10,6,4,${(0.55 * Math.sin(Math.PI * k)).toFixed(3)})`); sh.addColorStop(1, 'rgba(10,6,4,0)')
+            ctx.fillStyle = sh; ctx.fillRect(edge, 0, 260, H)
+            ctx.save(); ctx.beginPath(); ctx.rect(0, 0, edge, H); ctx.clip()
+            ctx.drawImage(tmp, 0, 0, W, H, 0, 0, W, H)
+            const cg = ctx.createLinearGradient(edge - 220, 0, edge, 0)
+            cg.addColorStop(0, 'rgba(255,240,214,0)'); cg.addColorStop(0.7, `rgba(255,240,214,${(0.22 * Math.sin(Math.PI * k)).toFixed(3)})`); cg.addColorStop(1, `rgba(20,12,8,${(0.5 * Math.sin(Math.PI * k)).toFixed(3)})`)
+            ctx.fillStyle = cg; ctx.fillRect(edge - 220, 0, 220, H)
+            ctx.restore()
+          } else if (type === 'smear') {
+            const e = easeInOut(k)
+            ctx.save(); ctx.globalCompositeOperation = 'lighten'
+            for (let j = 0; j < 4; j++) { ctx.globalAlpha = 0.22 * Math.sin(Math.PI * k); ctx.drawImage(ctx.canvas, -e * 120 * (j + 1), 0) }
+            ctx.restore()
+            for (let j = 3; j >= 0; j--) { ctx.globalAlpha = (j === 0 ? smooth(0.3, 0.75, k) : 0.2 * Math.sin(Math.PI * k)); ctx.drawImage(buf, (1 - e) * W * 0.12 * (j + 1), 0) }
+            ctx.globalAlpha = 1
+          } else {
+            ctx.globalAlpha = k; ctx.drawImage(buf, 0, 0); ctx.globalAlpha = 1
+          }
+        }
+        const renderScenes = (t) => {
+          const i = shotIndexAt(t), sh = SHOTS[i]
+          const inTrans = i > 0 && sh.fade > 0 && t < sh.from + sh.fade && sh.trans !== 'cut'
+          if (!inTrans) { drawScene(ctx, sh, t); return }
+          drawScene(ctx, SHOTS[i - 1], t)
+          bctx.clearRect(0, 0, W, H)
+          drawScene(bctx, sh, t)
+          compositeTransition(sh.trans, inv(sh.from, sh.from + sh.fade, t), t)
+        }
+
+        /* ------------------------------------------------------------------ */
+        /* Title — centered, movie-like: title, then subtitle, then credits.     */
+        /* Album-cover lettering: Playfair Display in faded gold foil, a hand-    */
+        /* written subtitle in vermilion ink, small spaced credits.               */
+        /* ------------------------------------------------------------------ */
+        const TITLE = 'Một Đời Tôi Đi Tìm Tôi', SUB = 'Nhật Trung', CREDIT = 'B# PRODUCTION COVER'
+        const titleLayer = makeCanvas(W, 420), tlctx = titleLayer.getContext('2d')
+        // Script word in vermilion ink, written on left → right (used by the subtitle and lyric line endings).
+        const drawNeonText = (g, text, x, y, size, a, k = 1, rgb = C.neon) => {
+          if (a <= 0.01) return
+          g.save()
+          g.font = `600 ${size}px ${F.neon}`
+          const w = g.measureText(text).width
+          const al = g.textAlign
+          const x0 = al === 'center' ? x - w / 2 : al === 'right' ? x - w : x
+          if (k < 1) { g.beginPath(); g.rect(x0 - 12, y - size * 1.3, (w + 24) * clamp(k), size * 2); g.clip() }
+          g.globalAlpha = a
+          g.shadowColor = 'rgba(10,6,4,0.8)'; g.shadowBlur = size * 0.22; g.shadowOffsetY = 2
+          g.fillStyle = rgba(rgb, 1); g.fillText(text, x, y)
+          g.restore()
+        }
+        const drawTitleBlock = (g, t, { cy, size, t0, out, sub, credit }) => {
+          if (out <= 0) return
+          tlctx.clearRect(0, 0, W, 420)
+          tlctx.font = `400 ${size}px ${F.title}`
+          tlctx.textBaseline = 'alphabetic'; tlctx.textAlign = 'left'
+          const chars = Array.from(TITLE)
+          const track = lerp(0.16, 0.06, easeOut(smooth(t0, t0 + 4.2, t))) * size
+          const widths = chars.map((c) => tlctx.measureText(c).width)
+          const total = widths.reduce((a, b) => a + b, 0) + track * (chars.length - 1)
+          let x = W / 2 - total / 2
+          const mid = (chars.length - 1) / 2
+          const by = 250
+          chars.forEach((c, i) => {
+            const d = Math.abs(i - mid) / mid
+            const c0 = t0 + d * 1.6
+            const k = smooth(c0, c0 + 1.2, t)
+            if (k > 0 && c !== ' ') {
+              const e = easeOut(k)
+              tlctx.save()
+              // develops like a print in the tray: soft and dim, then sharp
+              tlctx.globalAlpha = k
+              tlctx.shadowColor = 'rgba(12,8,4,0.85)'; tlctx.shadowBlur = 10 + (1 - e) * 30; tlctx.shadowOffsetY = 3
+              const fg = tlctx.createLinearGradient(0, by - size * 0.8, 0, by + size * 0.15)
+              fg.addColorStop(0, 'rgb(250,236,206)'); fg.addColorStop(0.55, 'rgb(226,196,140)'); fg.addColorStop(1, 'rgb(176,136,84)')
+              tlctx.fillStyle = fg; tlctx.fillText(c, x, by + (1 - e) * 8)
+              tlctx.restore()
+            }
+            x += widths[i] + track
+          })
+          // a slow foil glint across the letters
+          const sw = smooth(t0 + 2.6, t0 + 6.0, t)
+          if (sw > 0 && sw < 1) {
+            tlctx.save(); tlctx.globalCompositeOperation = 'source-atop'
+            const sx = lerp(W / 2 - total / 2 - 300, W / 2 + total / 2 + 300, sw)
+            const lg = tlctx.createLinearGradient(sx - 160, 0, sx + 160, 0)
+            lg.addColorStop(0, 'rgba(255,240,210,0)'); lg.addColorStop(0.5, 'rgba(255,246,226,0.75)'); lg.addColorStop(1, 'rgba(255,240,210,0)')
+            tlctx.fillStyle = lg; tlctx.fillRect(0, 0, W, 420); tlctx.restore()
+          }
+          g.save(); g.globalAlpha = out
+          const pool = g.createRadialGradient(W / 2, cy + 40, 40, W / 2, cy + 40, 900)
+          pool.addColorStop(0, rgba(C.ink, 0.55 * smooth(t0 - 0.6, t0 + 2, t))); pool.addColorStop(1, rgba(C.ink, 0))
+          g.fillStyle = pool; g.fillRect(0, cy - 460, W, 1000)
+          g.drawImage(titleLayer, 0, cy - by)
+          // ornament rule: two thin lines with a small diamond, in the accent ink
+          const rk = easeInOut(smooth(t0 + 3.0, t0 + 4.4, t))
+          if (rk > 0) {
+            const ry = cy + size * 0.5
+            g.fillStyle = rgba(C.neon, 1)
+            g.fillRect(W / 2 - 26 - 210 * rk, ry, 210 * rk, 2); g.fillRect(W / 2 + 26, ry, 210 * rk, 2)
+            g.save(); g.translate(W / 2, ry + 1); g.rotate(Math.PI / 4); g.globalAlpha = out * rk; g.fillRect(-7, -7, 14, 14); g.restore()
+          }
+          g.textAlign = 'center'; g.textBaseline = 'alphabetic'
+          if (sub) {
+            const sk = smooth(sub.t0, sub.t0 + 1.6, t)
+            drawNeonText(g, SUB, W / 2, cy + size * 0.5 + sub.size * 1.2, sub.size, out * clamp(sk * 3), sk)
+          }
+          if (credit) {
+            const ck = smooth(credit.t0, credit.t0 + 1.6, t)
+            if (ck > 0) {
+              g.globalAlpha = out * ck * 0.92
+              g.font = `500 ${credit.size}px ${F.body}`; g.fillStyle = BONE
+              g.shadowColor = 'rgba(10,6,4,0.8)'; g.shadowBlur = 10
+              if ('letterSpacing' in g) g.letterSpacing = `${lerp(18, 11, easeOut(ck)).toFixed(1)}px`
+              g.fillText(CREDIT, W / 2, credit.y)
+              if ('letterSpacing' in g) g.letterSpacing = '0px'
+            }
+          }
+          g.restore()
+        }
+        const TITLE_OUT = [17.6, 20.4]
+        const drawTitle = (g, t) => {
+          if (t < TITLE_OUT[1] + 0.1) drawTitleBlock(g, t, { cy: 480, size: 104, t0: 3.2, out: 1 - smooth(TITLE_OUT[0], TITLE_OUT[1], t), sub: { size: 84, t0: 8.0 }, credit: { size: 30, t0: 11.4, y: 800 } })
+          // end card: the title again over the last page
+          if (t > 336.2) drawTitleBlock(g, t, { cy: 500, size: 76, t0: 336.6, out: 1 - smooth(343.2, 345.2, t), sub: { size: 64, t0: 339.4 }, credit: null })
+        }
+
+        /* ------------------------------------------------------------------ */
+        /* Lyrics — word-timed to sung onsets; develop / rise reveal, script line endings */
+        /* ------------------------------------------------------------------ */
+        const SIZE = { body: 94, neon: 100 }
+        const FX = ['develop', 'rise', 'slide']
+        const nextCutAfter = (time) => { for (const s of SHOTS) if (s.from > time + 0.01) return s.from; return DURATION }
+        // Phrase-aware line breaks (keep word groups together; default splits the longer lines in half).
+        const BREAKS = { 'Một đời phiêu du lẻ loi': [2, 4], 'Tìm đâu thấy tàn giấc mơ tôi hoài mong': [4, 5], 'Tôi tìm mãi tìm mãi hư vô cuồng si': [5, 3] }
+        const LINES = LYRICS.map(([text, words], i) => {
+          const ws = words.map(([w, s], j) => ({ w, s, neon: j === words.length - 1 }))
+          const n = ws.length
+          const top = Math.ceil(n / 2)
+          const rows = BREAKS[text] || (n >= 7 ? [top, n - top] : [n])
+          const next = LYRICS[i + 1] ? LYRICS[i + 1][1][0][1] : DURATION
+          const last = ws[n - 1].s
+          const sh = SHOTS[shotIndexAt(ws[0].s + 0.05)]
+          const cut = nextCutAfter(last)
+          let end = Math.min(last + 3.0, next - 0.8)
+          if (cut < end + 0.6) end = Math.max(last + 0.8, cut - 0.6)
+          const pl = (sh.ly || ['c', 940]).slice()
+          const ink = sh.lyInk === 'dark'
+          pl[1] = Math.min(pl[1], 1000 - (rows.length - 1) * 116)
+          return { i, text, ws, rows, start: ws[0].s - 0.1, end, place: pl, fx: FX[i % 3], ink, maxW: sh.lyW || 1560 }
+        })
+        const fontFor = (w) => (w.neon ? `600 ${SIZE.neon}px ${F.neon}` : `600 ${SIZE.body}px ${F.body}`)
+        const layoutCache = new Map()
+        const layoutLine = (g, L) => {
+          if (layoutCache.has(L.i)) return layoutCache.get(L.i)
+          const rows = []
+          let k = 0
+          L.rows.forEach((count) => {
+            const items = L.ws.slice(k, k + count); k += count
+            g.font = `600 ${SIZE.body}px ${F.body}`
+            const space = g.measureText(' ').width * 1.2
+            let x = 0
+            const placed = items.map((w) => {
+              g.font = fontFor(w)
+              const ww = g.measureText(w.w).width
+              const p = { w, x, width: ww }
+              x += ww + space * (w.neon ? 1.1 : 1)
+              return p
+            })
+            rows.push({ items: placed, width: x - space })
+          })
+          const width = Math.max(...rows.map((r) => r.width))
+          if (width > L.maxW && L.rows.length === 1 && L.ws.length >= 4) {
+            // too wide for this shot's negative space: break at the comma, else in the middle
+            const n = L.ws.length, ci = L.ws.findIndex((w) => /,$/.test(w.w))
+            const top = ci >= 1 && ci < n - 1 ? ci + 1 : Math.ceil(n / 2)
+            L.rows = [top, n - top]
+            L.place[1] = Math.min(L.place[1], 1000 - 116)
+            return layoutLine(g, L)
+          }
+          const out = { rows, width, lineH: 116 }
+          layoutCache.set(L.i, out)
+          return out
+        }
+        const drawLyrics = (g, t) => {
+          LINES.forEach((L) => {
+            if (t < L.start - 0.05 || t > L.end + 0.6) return
+            const lay = layoutLine(g, L)
+            const fade = 1 - smooth(L.end, L.end + 0.5, t)
+            if (fade <= 0) return
+            const exitDx = -26 * (1 - fade)
+            const [side, y0] = L.place
+            const blockH = lay.lineH * lay.rows.length
+            const bx = side === 'l' ? 120 : side === 'r' ? W - 120 - lay.width : W / 2 - lay.width / 2
+            const pa = (L.ink ? 0 : 0.5) * fade * smooth(L.start, L.start + 0.5, t)
+            const cx = bx + lay.width / 2, cy = y0 - SIZE.body * 0.32 + (blockH - lay.lineH) / 2
+            g.save(); g.translate(cx, cy); g.scale(1, (blockH + 170) / (lay.width + 260))
+            const pool = g.createRadialGradient(0, 0, 0, 0, 0, (lay.width + 260) * 0.62)
+            pool.addColorStop(0, rgba(C.ink, pa)); pool.addColorStop(0.6, rgba(C.ink, pa * 0.55)); pool.addColorStop(1, rgba(C.ink, 0))
+            g.fillStyle = pool; g.fillRect(-(lay.width + 260), -(lay.width + 260), (lay.width + 260) * 2, (lay.width + 260) * 2)
+            g.restore()
+            g.save()
+            g.textBaseline = 'alphabetic'; g.textAlign = 'left'
+            lay.rows.forEach((row, r) => {
+              const rx = side === 'r' ? bx + (lay.width - row.width) : side === 'c' ? W / 2 - row.width / 2 : bx
+              const ry = y0 + r * lay.lineH
+              row.items.forEach(({ w, x }) => {
+                const t0 = w.s
+                const k = smooth(t0 - 0.02, t0 + 0.22, t)
+                if (k <= 0) return
+                const e = easeOut(k)
+                let dx = exitDx, dy = 0
+                if (L.fx === 'slide') dx += (1 - e) * 30
+                else if (L.fx === 'rise') dy = (1 - e) * 22
+                const px = rx + x + dx, py = ry + dy + (w.neon ? 4 : 0)
+                g.font = fontFor(w)
+                if (w.neon) {
+                  drawNeonText(g, w.w, px, py, SIZE.neon, fade * clamp(k * 2.5), k, L.ink ? [150, 52, 40] : [240, 196, 172])
+                  return
+                }
+                g.globalAlpha = fade * k
+                const soft = L.fx === 'develop' ? (1 - e) * 24 : 0
+                if (L.ink) { g.shadowColor = 'rgba(255,244,222,0.55)'; g.shadowBlur = 8 + soft; g.fillStyle = 'rgb(46,32,24)' }
+                else { g.shadowColor = 'rgba(12,8,4,0.8)'; g.shadowBlur = 18 + soft; g.shadowOffsetY = 2; g.fillStyle = BONE }
+                g.fillText(w.w, px, py)
+                g.shadowBlur = 0; g.shadowOffsetY = 0
+              })
+            })
+            g.restore()
+          })
+        }
+
+        /* ------------------------------------------------------------------ */
+        /* Graphic layer: dashes, vertical accents, brand, leaks, grain + dust + scratches, date stamp */
+        /* ------------------------------------------------------------------ */
+        const INSTR = SEC.instr
+        const dashAmount = (t, sh) => {
+          let a = 0
+          INSTR.forEach(([a0, a1]) => { a = Math.max(a, smooth(a0, a0 + 1.5, t) * (1 - smooth(a1 - 1.5, a1, t))) })
+          if (sh.dashes) a = Math.max(a, smooth(sh.from, sh.from + 0.6, t) * (1 - smooth(sh.to - 0.5, sh.to, t)))
+          return a
+        }
+        // All motion-graphic lines use one solid colour: the subtitle's vermilion ink (C.neon).
+        const LINE_RGB = C.neon
+        const drawDashes = (g, t, sh) => {
+          // 100% opacity while visible; entry/exit is a length wipe instead of an alpha fade.
+          const a = dashAmount(t, sh)
+          if (a <= 0.01) return
+          const wipe = easeInOut(clamp(a))
+          g.save(); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1
+          for (let i = 0; i < 10; i++) {
+            const h1 = hash(i * 3.17 + 2), h2 = hash(i * 7.31 + 5), h3 = hash(i * 1.91 + 9)
+            const len = 70 + h1 * 380, th = [1, 2, 4, 1.5, 7, 3, 1, 10, 2, 5][i]
+            const sp = (70 + 190 * h2) * (i % 2 ? 1 : -1)
+            const y = [0.12, 0.2, 0.29, 0.66, 0.74, 0.82, 0.9, 0.16, 0.7, 0.94][i] * H
+            const span = W + len + 200
+            const x = ((h3 * span + t * sp) % span + span) % span - len - 100
+            g.fillStyle = rgba(LINE_RGB, 1)
+            const vl = len * wipe
+            g.fillRect(x + (sp > 0 ? len - vl : 0), y, vl, th)
+          }
+          g.restore()
+        }
+        const drawAccents = (g, t, sh) => {
+          if (!sh.accents) return
+          const a = smooth(sh.from + 0.3, sh.from + 1.2, t) * (1 - smooth(sh.to - 0.5, sh.to, t))
+          if (a <= 0.01) return
+          const xs = sh.accents === 'left' ? [84, 102, 146] : [W - 84, W - 102, W - 146]
+          const spec = [[300, 420, 1.5], [360, 220, 3], [250, 520, 1]]
+          g.save()
+          xs.forEach((x, i) => { g.globalAlpha = a * (0.4 + 0.2 * i); g.fillStyle = rgba(LINE_RGB, 1); g.fillRect(x, spec[i][0], spec[i][2], spec[i][1]) })
+          g.restore()
+        }
+        const drawBrand = (g, t) => {
+          const a = smooth(TITLE_OUT[1] - 0.4, TITLE_OUT[1] + 0.8, t) * (1 - smooth(336.0, 337.0, t)) * 0.6
+          if (a <= 0.01) return
+          g.save(); g.globalAlpha = a
+          g.font = `600 24px ${F.body}`; g.textAlign = 'right'; g.textBaseline = 'alphabetic'; g.fillStyle = BONE
+          if ('letterSpacing' in g) g.letterSpacing = '6px'
+          g.shadowColor = 'rgba(0,0,0,0.5)'; g.shadowBlur = 8
+          g.fillText('B# PRODUCTION', W - 64 + 6, 68)
+          if ('letterSpacing' in g) g.letterSpacing = '0px'
+          g.restore()
+        }
+        const fmtTime = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+        const drawStamp = (g, t, sh) => {
+          if (!sh.stamp || sh.kind) return
+          const a = smooth(sh.from + 0.15, sh.from + 0.3, t) * (1 - smooth(sh.to - 0.3, sh.to, t))
+          if (a <= 0.01) return
+          g.save(); g.globalAlpha = a * 0.9
+          g.font = `700 34px ${F.mono}`; g.textAlign = 'right'; g.fillStyle = 'rgb(240,140,52)'
+          g.shadowColor = 'rgba(255,90,20,0.9)'; g.shadowBlur = 12
+          g.fillText(sh.stamp, W - 140, 930)
+          g.restore()
+        }
+        const drawLightLeak = (g, t) => {
+          // travelling warm leaks on section changes + a breathing edge burn, like a roll loaded in daylight
+          const hits = SEC.leaks
+          let a = 0, at = 0
+          hits.forEach((h) => { const k = 1 - Math.abs(t - h) / 1.8; if (k > a) { a = k; at = h } })
+          if (a > 0) {
+            const k = inv(at - 1.8, at + 1.8, t)
+            drawGlow(g, lerp(-200, W + 200, k), H * (0.3 + 0.4 * hash(at)), 1000, [236, 132, 64], 0.46 * easeInOut(a), 'screen')
+            drawGlow(g, lerp(-100, W + 100, k * 0.8), H * 0.6, 620, [255, 210, 150], 0.22 * easeInOut(a), 'screen')
+          }
+          const edge = 0.08 + 0.08 * Math.sin(t * 0.21) ** 2 + 0.05 * Math.sin(t * 0.73 + 1) ** 2
+          drawGlow(g, W + 60, H * (0.5 + 0.3 * Math.sin(t * 0.13)), 560, [240, 120, 52], edge, 'screen')
+        }
+        const drawGrain = (g, t) => {
+          const f = Math.floor(t * FPS)
+          g.save()
+          g.globalCompositeOperation = 'overlay'; g.globalAlpha = 0.24
+          g.fillStyle = tex.grain[f % 4]
+          g.translate((hash(f) * 256) | 0, (hash(f + 0.5) * 256) | 0)
+          g.fillRect(-256, -256, W + 512, H + 512)
+          g.setTransform(1, 0, 0, 1, 0, 0)
+          g.globalCompositeOperation = 'source-over'
+          for (let i = 0; i < 6; i++) {
+            const h = hash(f * 1.3 + i * 17.1)
+            if (h < 0.55) continue
+            g.globalAlpha = 0.25 + 0.4 * hash(f + i)
+            g.fillStyle = h > 0.8 ? 'rgb(246,236,224)' : 'rgb(12,8,10)'
+            const x = hash(f * 2.1 + i) * W, y = hash(f * 3.7 + i) * H, r = 1 + hash(f + i * 9) * 3
+            g.beginPath(); g.ellipse(x, y, r, r * (0.4 + hash(i + f)), hash(f - i) * 3, 0, TAU); g.fill()
+          }
+          // vertical scratches (a few frames each) and a hair caught in the gate now and then
+          const chunk = Math.floor(t * 3)
+          for (let i = 0; i < 2; i++) {
+            const h = hash(chunk * 4.7 + i * 13.3)
+            if (h < 0.6) continue
+            const x = hash(chunk * 1.9 + i) * W + Math.sin(t * 9 + i) * 3
+            g.globalAlpha = 0.18 + 0.2 * hash(f + i * 3); g.fillStyle = h > 0.85 ? 'rgb(240,230,210)' : 'rgb(20,14,10)'
+            g.fillRect(x, 0, 1 + (h > 0.92 ? 1 : 0), H)
+          }
+          const hc = Math.floor(t * 1.3)
+          if (hash(hc * 7.1) > 0.82) {
+            const hx = hash(hc * 2.3) * (W - 220), hy = hash(hc * 5.9) * (H - 220)
+            g.globalAlpha = 0.45; g.drawImage(tex.hair[hc % tex.hair.length], hx, hy)
+          }
+          const fl = (hash(f * 0.61) - 0.5) * 0.05
+          g.globalAlpha = Math.abs(fl); g.fillStyle = fl > 0 ? 'rgb(255,236,220)' : 'rgb(0,0,0)'; g.fillRect(0, 0, W, H)
+          g.restore()
+        }
+
+        /* ------------------------------------------------------------------ */
+        /* Video clocks — live playback at mapped rate, exact seeks for export  */
+        /* ------------------------------------------------------------------ */
+        const clipKeys = (sh) => [sh.plate, sh.a, sh.b, ...(sh.panels || []), ...(sh.items || []).map((it) => it.k)].filter((k) => k && plates[k]?.isVideo)
+        const clipTime = (sh, key, t) => {
+          const v = plates[key].video
+          const dur = v.duration && isFinite(v.duration) ? v.duration : 6.04
+          const span = sh.span || [0, dur - 0.06]
+          let held = sh.to - sh.from
+          if (sh.freeze) held -= sh.freeze[1] - sh.freeze[0]
+          const rate = sh.rate ?? Math.min(1, (span[1] - span[0]) / Math.max(0.1, held))
+          const tt = shotTime(sh, t)
+          return { time: clamp(span[0] + Math.max(0, tt - sh.from) * rate, 0, Math.min(span[1], dur - 0.06)), rate, held: tt !== t }
+        }
+        const activeClips = (t) => {
+          const i = shotIndexAt(t), list = []
+          const add = (sh) => clipKeys(sh).forEach((key) => list.push({ key, ...clipTime(sh, key, t) }))
+          add(SHOTS[i])
+          if (i > 0 && t < SHOTS[i].from + (SHOTS[i].fade || 0) + 0.05) add(SHOTS[i - 1])
+          if (i + 1 < SHOTS.length && SHOTS[i + 1].from - t < 0.6) add(SHOTS[i + 1])
+          return list
+        }
+        const seekVideo = (video, time) => new Promise((resolve) => {
+          if (Math.abs(video.currentTime - time) < 0.02 && video.readyState >= 2) { resolve(); return }
+          const done = () => { clearTimeout(timer); video.removeEventListener('seeked', done); resolve() }
+          const timer = setTimeout(done, 2000)
+          video.addEventListener('seeked', done)
+          try { video.currentTime = time } catch { done() }
+        })
+        const primeVideos = (t, exact) => {
+          const list = activeClips(t)
+          if (exact) {
+            Object.values(plates).forEach((P) => { if (P.isVideo && !P.video.paused) P.video.pause() })
+            const seen = new Map(); list.forEach((c) => { if (!seen.has(c.key) || seen.get(c.key) < c.time) seen.set(c.key, c.time) })
+            const i = shotIndexAt(t), cur = new Set(clipKeys(SHOTS[i]))
+            list.forEach((c) => { if (cur.has(c.key) && c.time >= 0) seen.set(c.key, clipTime(SHOTS[i], c.key, t).time) })
+            return Promise.all([...seen].map(([key, time]) => seekVideo(plates[key].video, time)))
+          }
+          // Live preview: step-printed / frozen clips are driven by seeks; others play at the mapped rate with drift correction.
+          const live = new Set()
+          const i = shotIndexAt(t)
+          list.forEach((c) => {
+            if (live.has(c.key)) return
+            const isCur = clipKeys(SHOTS[i]).includes(c.key)
+            if (!isCur && list.some((o) => o.key === c.key && o !== c)) return
+            live.add(c.key)
+            const v = plates[c.key].video
+            const sh = SHOTS[i]
+            const stepped = isCur && (sh.step || (sh.freeze && c.held))
+            if (stepped) {
+              if (!v.paused) v.pause()
+              if (Math.abs(v.currentTime - c.time) > 0.01 && !v.seeking) { try { v.currentTime = c.time } catch { /* ignore */ } }
+              return
+            }
+            const drift = v.currentTime - c.time
+            if (Math.abs(drift) > 0.2) { try { v.currentTime = c.time } catch { /* decoder catches up */ } }
+            v.playbackRate = clamp(c.rate * (1 - clamp(drift, -0.1, 0.1)), 0.25, 1.5)
+            if (clock.playing && v.paused) v.play().catch(() => {})
+            if (!clock.playing && !v.paused) v.pause()
+          })
+          Object.entries(plates).forEach(([k, P]) => { if (P.isVideo && !live.has(k) && !P.video.paused) P.video.pause() })
+          return Promise.resolve()
+        }
+
+        /* ------------------------------------------------------------------ */
+        /* Sing-along band. Kinetic lyric cards stay in the file and are not drawn. */
+        /* ------------------------------------------------------------------ */
+        const sing = (() => {
+          const beat = 0.6502
+          const q = (t) => Math.round(t * FPS) / FPS
+          const chorusAt = (t) => (t >= 112.7 && t < 167) || (t >= 193 && t < 247) || (t >= 270.8 && t < 330)
+          const burstAt = new Set([162.01, 242.42, 322.78])
+          const halfAt = {
+            'Tìm đâu thấy tàn giấc mơ tôi hoài mong': 4,
+            'Tôi tìm mãi tìm mãi hư vô cuồng si': 5,
+          }
+          const cutAt = (text, words) => {
+            if (halfAt[text]) return halfAt[text]
+            if (words.length < 7) return 0
+            const comma = words.findIndex((wd) => /[,.]$/.test(wd[0]))
+            if (comma >= 1 && comma < words.length - 1) return comma + 1
+            return Math.ceil(words.length / 2)
+          }
+          const lines = []
+          const sourced = new Set()
+          LYRICS.forEach(([text, words]) => {
+            const at = cutAt(text, words)
+            const parts = at ? [words.slice(0, at), words.slice(at)] : [words]
+            const tag = at && !sourced.has(text)
+            if (tag) sourced.add(text)
+            parts.forEach((part, pi) => {
+              lines.push({
+                text: part.map((wd) => wd[0]).join(' '),
+                source: tag ? text : null,
+                cont: pi > 0,
+                chorus: chorusAt(words[0][1]),
+                burst: pi === parts.length - 1 && burstAt.has(words[0][1]),
+                w: part.map((wd) => ({ w: wd[0], fs: wd[1] })),
+              })
+            })
+          })
+          lines.forEach((L, i) => {
+            L.w.forEach((wd, wi) => {
+              const nxt = L.w[wi + 1] || (lines[i + 1] && lines[i + 1].w[0])
+              const gap = nxt ? nxt.fs - wd.fs : 1
+              wd.fs = q(wd.fs)
+              wd.fe = q(Math.max(wd.fs + 0.12, gap <= 0.35 && nxt ? nxt.fs : wd.fs + 0.05))
+            })
+          })
+          return SingAlong.create({
+            beat,
+            K: { meterY: 1036 },
+            font: '"Be Vietnam Pro", sans-serif',
+            lines,
+            instrumental: [
+              { a: 4.8, b: q(25.88 - 4 * beat) },
+              { a: 167.2, b: q(193.12 - 4 * beat) },
+            ],
+            brand: 'B# Production',
+            colors: {
+              unsung: '#f3ead8',
+              sung: ['#fff6e4', '#e8c484', '#a85a32'],
+              pillText: '#e8c484',
+              ball: '#ff2424',
+            },
+            energy,
+            punch: (t) => clamp(sampleEnv(ENV.raw, t) - energy(t)),
+          })
+        })()
+
+        /* ------------------------------------------------------------------ */
+        /* Frame                                                               */
+        /* ------------------------------------------------------------------ */
+        const renderFrame = (t) => {
+          t = clamp(t, 0, DURATION)
+          ctx.save()
+          ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1
+          renderScenes(t)
+          const sh = SHOTS[shotIndexAt(t)]
+          // unifying faded print: warm soft-light + lifted brown-grey blacks
+          ctx.globalCompositeOperation = 'soft-light'; ctx.globalAlpha = 0.14; ctx.fillStyle = 'rgb(196,158,116)'; ctx.fillRect(0, 0, W, H)
+          ctx.globalCompositeOperation = 'lighten'; ctx.globalAlpha = 1; ctx.fillStyle = 'rgb(28,22,17)'; ctx.fillRect(0, 0, W, H)
+          ctx.globalCompositeOperation = 'source-over'
+          if (tex.vignette) ctx.drawImage(tex.vignette, 0, 0)
+          drawLightLeak(ctx, t)
+          const open = 1 - smooth(0.6, 4.6, t)
+          if (open > 0) { ctx.globalAlpha = open; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1 }
+          drawDashes(ctx, t, sh)
+          drawAccents(ctx, t, sh)
+          drawStamp(ctx, t, sh)
+          drawTitle(ctx, t)
+          sing.render(ctx, t)
+          drawBrand(ctx, t)
+          drawGrain(ctx, t)
+          const endFade = smooth(DURATION - 4.5, DURATION - 0.4, t)
+          if (endFade > 0) { ctx.globalAlpha = endFade; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1 }
+          ctx.restore()
+        }
+        const renderExact = async (t) => { await primeVideos(t, true); renderFrame(t) }
+
+        const gate = document.getElementById('gate')
+        const ui = { play: document.getElementById('bPlay'), scrub: document.getElementById('scrub'), time: document.getElementById('time'), jump: document.getElementById('jump'), status: document.getElementById('xstatus') }
+        const audio = new Audio()
+        audio.preload = 'auto'
+        audio.src = encodeURI(AUDIO)
+        let audioOk = true
+        audio.addEventListener('error', () => { audioOk = false; warn('Audio failed to load.', audio.error) })
+        const clock = { playing: false, started: false, position: START_AT, wall: 0, last: -1 }
+        const now = () => performance.now() / 1000
+        const currentTime = () => {
+          if (!clock.playing) return clock.position
+          if (audioOk && !audio.paused && !audio.ended) return audio.currentTime
+          return clock.position + (now() - clock.wall)
+        }
+        let exporting = false
+        const fmtUi = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`
+        const syncUi = (t) => { ui.time.textContent = `${fmtUi(t)} / 5:46`; if (document.activeElement !== ui.scrub) ui.scrub.value = t.toFixed(2); ui.play.textContent = clock.playing ? '❚❚ Pause' : '▶ Play' }
+        const play = async () => {
+          if (exporting) return
+          if (clock.position >= DURATION - 0.05) clock.position = 0
+          clock.playing = true; clock.started = true; clock.wall = now()
+          gate.hidden = true
+          if (!audioOk) return
+          try { audio.currentTime = clock.position; await audio.play() } catch (error) { audioOk = false; warn('Playback blocked, continuing silent.', error) }
+        }
+        const pause = () => {
+          clock.position = currentTime(); clock.playing = false; audio.pause()
+          Object.values(plates).forEach((P) => P.isVideo && P.video.pause())
+          if (!exporting) gate.hidden = false
+        }
+        const seekTo = async (target) => {
+          target = clamp(target, 0, DURATION)
+          clock.position = target; clock.wall = now(); clock.last = -1
+          if (audioOk && audio.readyState > 0) audio.currentTime = Math.min(target, (audio.duration || target) - 0.05)
+          if (!clock.playing) { await primeVideos(target, true); renderFrame(target); syncUi(target) }
+        }
+        audio.addEventListener('ended', () => { clock.position = DURATION; clock.playing = false; gate.hidden = false })
+        const tick = () => {
+          requestAnimationFrame(tick)
+          if (!clock.started || exporting) return
+          const t = currentTime()
+          if (clock.playing && t >= DURATION) { clock.playing = false; clock.position = DURATION; gate.hidden = false }
+          const frame = Math.floor(t * FPS)
+          if (frame !== clock.last) { clock.last = frame; primeVideos(frame / FPS, false); renderFrame(frame / FPS); syncUi(t) }
+        }
+        const handleKey = (event) => {
+          if (exporting || event.target?.tagName === 'SELECT') return
+          if (event.code === 'Space') { event.preventDefault(); clock.playing ? pause() : play() }
+          else if (event.key === 'ArrowRight') seekTo(currentTime() + 5)
+          else if (event.key === 'ArrowLeft') seekTo(currentTime() - 5)
+        }
+
+        /* ── Export MP4 — always enabled (user rule: never disable or hide this button).
+           Deterministic path: /src/shared/motion-export.js → MotionExport.exportMp4, every frame rendered after exact video seeks.
+           Second click cancels; Shift+click writes a 10 s test file. */
+        let markReady
+        const bootReady = new Promise((r) => { markReady = r })
+        const EXPORT_NAME = 'Mot-Doi-Toi-Di-Tim-Toi-karaoke-1080p24'
+        const bExport = document.getElementById('bExport')
+        const EXPORT_LABEL = bExport.textContent
+        const keepExportEnabled = () => {
+          if (bExport.disabled) bExport.disabled = false
+          if (bExport.hidden) bExport.hidden = false
+          if (bExport.hasAttribute('aria-disabled')) bExport.removeAttribute('aria-disabled')
+        }
+        new MutationObserver(keepExportEnabled).observe(bExport, { attributes: true, attributeFilter: ['disabled', 'hidden', 'aria-disabled'] })
+        keepExportEnabled()
+        let exportCtl = null
+        bExport.addEventListener('click', async (ev) => {
+          keepExportEnabled()
+          if (exportCtl) { exportCtl.abort(); return }
+          const quick = ev.shiftKey
+          const fileName = `${EXPORT_NAME}${quick ? '-test' : ''}.mp4`
+          let fileHandlePromise = null
+          try {
+            if (typeof window.showSaveFilePicker === 'function') {
+              fileHandlePromise = window.showSaveFilePicker({ suggestedName: fileName, types: [{ description: 'MP4 video', accept: { 'video/mp4': ['.mp4'] } }] })
+              await fileHandlePromise
+            }
+          } catch (e) {
+            if (e?.name === 'AbortError') { ui.status.textContent = ''; return }
+            fileHandlePromise = null
+          }
+          exportCtl = new AbortController()
+          bExport.textContent = '✕ Cancel export'
+          try {
+            if (!window.MotionExport) throw new Error('export engine (/src/shared/motion-export.js) not loaded')
+            ui.status.textContent = 'Preparing export…'
+            await bootReady
+            if (clock.playing) pause()
+            exporting = true; gate.hidden = true
+            const end = quick ? Math.min(10, DURATION) : DURATION
+            const res = await window.MotionExport.exportMp4({
+              canvas, fps: FPS, duration: DURATION, start: 0, end, fileName, audioUrl: encodeURI(AUDIO), fileHandlePromise, useFilePicker: false,
+              renderFrame: (index) => renderExact(index / FPS),
+            }, {
+              signal: exportCtl.signal,
+              onProgress: ({ ratio, eta }) => { ui.status.textContent = `Exporting ${Math.floor((ratio || 0) * 100)}% · ${fmtTime(Math.max(0, eta || 0))} left` },
+            })
+            ui.status.textContent = `Saved ${res?.savedTo || fileName}`
+          } catch (e) {
+            ui.status.textContent = e?.name === 'AbortError' ? 'Export cancelled' : `Export failed: ${e?.message || e}`
+            if (e?.name !== 'AbortError') console.error('[mot-doi] export failed', e)
+          } finally {
+            exportCtl = null; exporting = false
+            bExport.textContent = EXPORT_LABEL
+            keepExportEnabled()
+            gate.hidden = clock.playing
+            renderExact(currentTime())
+          }
+        })
+
+        const api = {
+          isReady: false, fps: FPS, duration: DURATION, width: W, height: H,
+          shots: SHOTS.map((s) => ({ id: s.id, from: s.from, to: s.to, label: s.label })),
+          renderFrame: async (index) => { await renderExact(index / FPS); return true },
+          capture: async (index, quality = 0.92) => { await renderExact(clamp(index / FPS, 0, DURATION)); return canvas.toDataURL('image/jpeg', quality) },
+        }
+        window.__MOTION = api
+
+        const boot = async () => {
+          ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H)
+          SHOTS.forEach((s) => { const o = document.createElement('option'); o.value = s.from; o.textContent = `${fmtTime(s.from)} · ${s.id} ${s.label || ''}`; ui.jump.appendChild(o) })
+          ui.jump.addEventListener('change', () => seekTo(parseFloat(ui.jump.value)))
+          ui.scrub.addEventListener('input', () => seekTo(parseFloat(ui.scrub.value)))
+          ui.play.addEventListener('click', () => (clock.playing ? pause() : play()))
+          gate.addEventListener('click', () => (clock.playing ? pause() : play()))
+          window.addEventListener('keydown', handleKey)
+          const missing = await Promise.all([loadFonts(), loadAssets()]).then((r) => r[1])
+          if (missing.length) ui.status.textContent = `Missing: ${missing.length} asset(s), see console`
+          api.report = () => sing.report()
+          api.isReady = true
+          markReady()
+          const singReport = sing.report()
+          if (singReport.errors.length) warn('Sing-along', singReport.errors)
+          log('Ready', { duration: DURATION, shots: SHOTS.length, plates: Object.keys(plates).length, envelope: !!ENV.raw, sing: singReport.errors.length })
+          await renderExact(START_AT)
+          syncUi(START_AT)
+          if (IS_EXPORT) return
+          clock.started = true
+          requestAnimationFrame(tick)
+        }
+        boot().catch((error) => { console.error('[mot-doi] Boot failed', error); api.bootError = String(error) })
+      })()
+    </script>
+  </body>
+</html>
