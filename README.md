@@ -37,7 +37,7 @@ npm run dev:api
 
 Wait until it prints that it is listening on port `4000`.
 
-2. Start the background worker (needed for analyze, compile, and MP4 export):
+2. Start the background worker (needed for stem separation, lyric generation, Grok production, and MP4 export):
 
 ```bash
 cd /Users/VT2/development/BSharpKaraoke
@@ -95,6 +95,11 @@ Docker Desktop can run the same stack later with `docker compose up --build`. Lo
 
 ## Notes
 
-- Paste lyrics, or analyze a project to draft placeholder lines, then correct word times in the editor.
-- Analyze currently drafts timings from the audio duration. Vocal separation and Whisper alignment can be added on the Node worker next.
-- Export uses Playwright + ffmpeg on the worker.
+- Open a project and follow the wizard: upload the vocal and instrumental stems, add pictures, paste lyrics if you have them, produce with Grok, then preview and export.
+- Put your xAI key in `.env` as `XAI_API_KEY`. Grok codes the karaoke music video from the chosen template and lyric style.
+- Each Grok call is recorded in the credit ledger. Users start with `DEFAULT_MONTHLY_CREDITS` (500). One credit equals `$0.01` of Grok spend, rounded up.
+- Step 1 requires a vocal stem and an instrumental stem. Preview and export play the instrumental. Lyric timing uses the vocal.
+- Lyric timing uses `whisper-cli` and `data/models/ggml-small.bin`.
+- Project JSON, lyrics, versions, and film code live in Postgres. Songs, stems, pictures, clips, and MP4 exports stay on disk under `data/users/.../projects/.../assets`.
+- After each save or rebuild, the studio compiles a static `karaoke.html` into the project folder and serves that file for preview.
+- Export uses Playwright + ffmpeg on the worker and writes an MP4.

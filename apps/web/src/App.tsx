@@ -17,7 +17,7 @@ export const App = () => {
     retry: false,
   })
 
-  if (me.isLoading) return <div className="grid min-h-screen place-items-center">Loading studio…</div>
+  if (me.isLoading) return <div className="grid min-h-full place-items-center bg-gray-900 text-sm text-gray-400">Loading studio…</div>
   if (!me.data?.user) {
     return (
       <Routes>

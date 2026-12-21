@@ -1,4 +1,4 @@
-import { boolean, index, integer, jsonb, pgTable, real, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core'
+import { bigint, boolean, index, integer, jsonb, pgTable, real, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core'
 
 export const user = pgTable('user', {
   id: text('id').primaryKey(),
@@ -9,6 +9,7 @@ export const user = pgTable('user', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   role: text('role').notNull().default('user'),
+  monthlyCredits: integer('monthly_credits').notNull().default(500),
   banned: boolean('banned').notNull().default(false),
   banReason: text('ban_reason'),
   banExpires: timestamp('ban_expires', { withTimezone: true }),
@@ -58,6 +59,13 @@ export const projects = pgTable('projects', {
   artist: text('artist').notNull().default(''),
   slug: text('slug').notNull(),
   language: text('language').notNull().default('en'),
+  templateId: text('template_id').notNull().default('cinematic'),
+  lyricStyle: text('lyric_style').notNull().default('bounce-ball'),
+  instructions: text('instructions').notNull().default(''),
+  produced: boolean('produced').notNull().default(false),
+  version: integer('version').notNull().default(0),
+  doc: jsonb('doc'),
+  filmJs: text('film_js').notNull().default(''),
   status: text('status').notNull().default('draft'),
   durationMs: integer('duration_ms').notNull().default(0),
   fps: integer('fps').notNull().default(24),
@@ -82,6 +90,20 @@ export const assets = pgTable('assets', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index('assets_project_id_idx').on(t.projectId)])
 
+export const projectVersions = pgTable('project_versions', {
+  id: text('id').primaryKey(),
+  projectId: text('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+  version: integer('version').notNull(),
+  doc: jsonb('doc').notNull(),
+  filmJs: text('film_js').notNull().default(''),
+  templateId: text('template_id').notNull().default('cinematic'),
+  lyricStyle: text('lyric_style').notNull().default('bounce-ball'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('project_versions_project_id_idx').on(t.projectId),
+  uniqueIndex('project_versions_project_version_idx').on(t.projectId, t.version),
+])
+
 export const lyricDocs = pgTable('lyric_docs', {
   id: text('id').primaryKey(),
   projectId: text('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
@@ -100,6 +122,8 @@ export const jobs = pgTable('jobs', {
   progress: real('progress').notNull().default(0),
   error: text('error'),
   resultPath: text('result_path'),
+  creditsUsed: integer('credits_used').notNull().default(0),
+  costTicks: bigint('cost_ticks', { mode: 'number' }).notNull().default(0),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
@@ -108,4 +132,23 @@ export const jobs = pgTable('jobs', {
   index('jobs_status_idx').on(t.status),
 ])
 
-export const schema = { user, session, account, verification, projects, assets, lyricDocs, jobs }
+export const creditLedger = pgTable('credit_ledger', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
+  projectId: text('project_id').references(() => projects.id, { onDelete: 'set null' }),
+  jobId: text('job_id').references(() => jobs.id, { onDelete: 'set null' }),
+  kind: text('kind').notNull(),
+  model: text('model').notNull(),
+  inputTokens: integer('input_tokens').notNull().default(0),
+  outputTokens: integer('output_tokens').notNull().default(0),
+  costTicks: bigint('cost_ticks', { mode: 'number' }).notNull().default(0),
+  credits: integer('credits').notNull().default(0),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('credit_ledger_user_id_idx').on(t.userId),
+  index('credit_ledger_project_id_idx').on(t.projectId),
+  index('credit_ledger_job_id_idx').on(t.jobId),
+  index('credit_ledger_user_created_idx').on(t.userId, t.createdAt),
+])
+
+export const schema = { user, session, account, verification, projects, assets, projectVersions, lyricDocs, jobs, creditLedger }

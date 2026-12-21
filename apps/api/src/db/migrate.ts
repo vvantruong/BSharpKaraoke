@@ -1,3 +1,6 @@
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import { env } from '../env.js'
 import { pool } from './client.js'
 
 const sql = `
@@ -10,6 +13,7 @@ create table if not exists "user" (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   role text not null default 'user',
+  monthly_credits integer not null default 500,
   banned boolean not null default false,
   ban_reason text,
   ban_expires timestamptz
@@ -57,6 +61,13 @@ create table if not exists projects (
   artist text not null default '',
   slug text not null,
   language text not null default 'en',
+  template_id text not null default 'cinematic',
+  lyric_style text not null default 'bounce-ball',
+  instructions text not null default '',
+  produced boolean not null default false,
+  version integer not null default 0,
+  doc jsonb,
+  film_js text not null default '',
   status text not null default 'draft',
   duration_ms integer not null default 0,
   fps integer not null default 24,
@@ -88,6 +99,18 @@ create table if not exists lyric_docs (
   updated_at timestamptz not null default now()
 );
 create unique index if not exists lyric_docs_project_id_idx on lyric_docs(project_id);
+create table if not exists project_versions (
+  id text primary key,
+  project_id text not null references projects(id) on delete cascade,
+  version integer not null,
+  doc jsonb not null,
+  film_js text not null default '',
+  template_id text not null default 'cinematic',
+  lyric_style text not null default 'bounce-ball',
+  created_at timestamptz not null default now()
+);
+create index if not exists project_versions_project_id_idx on project_versions(project_id);
+create unique index if not exists project_versions_project_version_idx on project_versions(project_id, version);
 create table if not exists jobs (
   id text primary key,
   project_id text not null references projects(id) on delete cascade,
@@ -97,16 +120,63 @@ create table if not exists jobs (
   progress real not null default 0,
   error text,
   result_path text,
+  credits_used integer not null default 0,
+  cost_ticks bigint not null default 0,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 create index if not exists jobs_project_id_idx on jobs(project_id);
 create index if not exists jobs_owner_id_idx on jobs(owner_id);
 create index if not exists jobs_status_idx on jobs(status);
+create table if not exists credit_ledger (
+  id text primary key,
+  user_id text not null references "user"(id) on delete cascade,
+  project_id text references projects(id) on delete set null,
+  job_id text references jobs(id) on delete set null,
+  kind text not null,
+  model text not null,
+  input_tokens integer not null default 0,
+  output_tokens integer not null default 0,
+  cost_ticks bigint not null default 0,
+  credits integer not null default 0,
+  created_at timestamptz not null default now()
+);
+create index if not exists credit_ledger_user_id_idx on credit_ledger(user_id);
+create index if not exists credit_ledger_project_id_idx on credit_ledger(project_id);
+create index if not exists credit_ledger_job_id_idx on credit_ledger(job_id);
+create index if not exists credit_ledger_user_created_idx on credit_ledger(user_id, created_at);
+alter table "user" add column if not exists monthly_credits integer not null default 500;
+alter table projects add column if not exists template_id text not null default 'cinematic';
+alter table projects add column if not exists lyric_style text not null default 'bounce-ball';
+alter table projects add column if not exists instructions text not null default '';
+alter table projects add column if not exists produced boolean not null default false;
+alter table projects add column if not exists version integer not null default 0;
+alter table projects add column if not exists doc jsonb;
+alter table projects add column if not exists film_js text not null default '';
+alter table jobs add column if not exists credits_used integer not null default 0;
+alter table jobs add column if not exists cost_ticks bigint not null default 0;
 `
+
+const backfillProjectDocs = async () => {
+  const rows = await pool.query<{ id: string; owner_id: string }>('select id, owner_id from projects where doc is null')
+  for (const row of rows.rows) {
+    const dir = path.join(env.dataDir, 'users', row.owner_id, 'projects', row.id)
+    try {
+      const doc = JSON.parse(await fs.readFile(path.join(dir, 'project.json'), 'utf8')) as { version?: number }
+      const filmJs = await fs.readFile(path.join(dir, 'film.js'), 'utf8').catch(() => '')
+      await pool.query(
+        'update projects set doc = $1::jsonb, version = $2, film_js = $3, updated_at = now() where id = $4',
+        [JSON.stringify(doc), Number(doc.version || 0), filmJs, row.id],
+      )
+    } catch {
+      // Existing projects without a disk document are filled on the next read.
+    }
+  }
+}
 
 const run = async () => {
   await pool.query(sql)
+  await backfillProjectDocs()
   await pool.end()
   console.log('Migrated bsharp_karaoke')
 }

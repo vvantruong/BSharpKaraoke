@@ -25,4 +25,8 @@ export const env = {
   testUserEmail: process.env.TEST_USER_EMAIL || 'user@bsharp.local',
   testUserPassword: process.env.TEST_USER_PASSWORD || 'ChangeMeNow1!',
   runtimeDir: path.join(root, 'packages/karaoke-runtime'),
+  xaiApiKey: process.env.XAI_API_KEY || '',
+  grokModel: process.env.GROK_MODEL || 'grok-4.7',
+  defaultMonthlyCredits: Number(process.env.DEFAULT_MONTHLY_CREDITS || 500),
+  creditUsd: Number(process.env.CREDIT_USD || 0.01),
 }

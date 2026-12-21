@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 
 export const AuthPage = ({ mode }: { mode: 'login' | 'signup' }) => {
@@ -32,21 +31,50 @@ export const AuthPage = ({ mode }: { mode: 'login' | 'signup' }) => {
   }
 
   return (
-    <div className="grid min-h-screen place-items-center p-6">
-      <Card className="w-full max-w-md">
-        <h1 className="mb-1 text-2xl text-[#e8c484]">{mode === 'login' ? 'Sign in' : 'Create account'}</h1>
-        <p className="mb-5 text-sm text-[#cbb892]">Build karaoke music videos from audio, lyrics, and visuals.</p>
-        <form className="space-y-3" onSubmit={handleSubmit}>
-          {mode === 'signup' ? <Input placeholder="Display name" value={name} onChange={(e) => setName(e.target.value)} required /> : null}
-          <Input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-          <Input type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} />
-          {error ? <p className="text-sm text-[#e08080]">{error}</p> : null}
-          <Button className="w-full" type="submit">{mode === 'login' ? 'Sign in' : 'Sign up'}</Button>
-        </form>
-        <p className="mt-4 text-sm">
-          {mode === 'login' ? <Link to="/signup">Need an account?</Link> : <Link to="/login">Already have an account?</Link>}
+    <div className="flex min-h-full flex-col justify-center bg-gray-900 py-12 sm:px-6 lg:px-8">
+      <div className="sm:mx-auto sm:w-full sm:max-w-md">
+        <p className="text-center text-sm/6 font-semibold text-indigo-400">BSharp Karaoke</p>
+        <h2 className="mt-6 text-center text-2xl/9 font-bold tracking-tight text-white">
+          {mode === 'login' ? 'Sign in to your account' : 'Create your account'}
+        </h2>
+      </div>
+
+      <div className="mt-10 sm:mx-auto sm:w-full sm:max-w-[480px]">
+        <div className="bg-gray-800/50 px-6 py-12 shadow-none outline -outline-offset-1 outline-white/10 sm:rounded-lg sm:px-12">
+          <form className="space-y-6" onSubmit={handleSubmit}>
+            {mode === 'signup' ? (
+              <div>
+                <label htmlFor="name" className="block text-sm/6 font-medium text-white">Display name</label>
+                <div className="mt-2">
+                  <Input id="name" name="name" value={name} onChange={(e) => setName(e.target.value)} required autoComplete="name" />
+                </div>
+              </div>
+            ) : null}
+            <div>
+              <label htmlFor="email" className="block text-sm/6 font-medium text-white">Email address</label>
+              <div className="mt-2">
+                <Input id="email" name="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
+              </div>
+            </div>
+            <div>
+              <label htmlFor="password" className="block text-sm/6 font-medium text-white">Password</label>
+              <div className="mt-2">
+                <Input id="password" name="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} />
+              </div>
+            </div>
+            {error ? <p className="text-sm/6 text-red-400">{error}</p> : null}
+            <Button className="flex w-full justify-center" type="submit">{mode === 'login' ? 'Sign in' : 'Sign up'}</Button>
+          </form>
+        </div>
+        <p className="mt-10 text-center text-sm/6 text-gray-400">
+          {mode === 'login' ? 'Need an account? ' : 'Already have an account? '}
+          {mode === 'login' ? (
+            <Link to="/signup" className="font-semibold text-indigo-400 hover:text-indigo-300">Create one</Link>
+          ) : (
+            <Link to="/login" className="font-semibold text-indigo-400 hover:text-indigo-300">Sign in</Link>
+          )}
         </p>
-      </Card>
+      </div>
     </div>
   )
 }

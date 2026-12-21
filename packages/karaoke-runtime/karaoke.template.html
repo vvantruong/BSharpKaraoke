@@ -12,11 +12,17 @@
       html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;color:#efe4cf;font:14px/1.2 "Cormorant Garamond",Georgia,serif}
       body{display:flex;flex-direction:column}
       #bar{flex:0 0 auto;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;background:#16120d;border-bottom:1px solid #332a1f;z-index:5}
-      #bar button{background:#241d15;color:#efe4cf;border:1px solid #4d3f2c;border-radius:4px;padding:4px 8px;font:inherit;cursor:pointer}
-      #scrub{width:min(32vw,460px)}
+      #bar button{background:#241d15;color:#efe4cf;border:1px solid #4d3f2c;border-radius:999px;padding:6px 14px;font:600 14px "Be Vietnam Pro",sans-serif;cursor:pointer}
+      #scrub{width:min(42vw,520px);accent-color:#e8c484}
       #stage{position:relative;flex:1 1 auto;display:grid;place-items:center;min-height:0;background:#000}
-      #film{display:block;max-width:100%;max-height:100%;aspect-ratio:16/9;width:min(100vw,calc((100vh - 60px) * 16 / 9));background:#000}
-      body.export #bar{display:none}
+      #film{display:block;width:auto;height:auto;max-width:100%;max-height:100%;aspect-ratio:16/9;background:#000}
+      #playOverlay{display:none;position:absolute;inset:0;border:0;background:transparent;cursor:pointer}
+      body.preview #playOverlay{display:grid;place-items:center}
+      body.preview.playing #playOverlay{background:transparent}
+      body.preview #playOverlay span{display:grid;place-items:center;width:72px;height:72px;border-radius:999px;background:rgba(16,12,8,.72);border:1px solid #e8c484;color:#e8c484;font:600 15px "Be Vietnam Pro",sans-serif}
+      body.preview.playing #playOverlay span{opacity:0}
+      body.export #bar,body.preview #bExport{display:none}
+      body.preview #bar{padding:8px 12px}
     </style>
   </head>
   <body>
@@ -29,13 +35,16 @@
     </header>
     <main id="stage">
       <canvas id="film" width="1920" height="1080"></canvas>
+      <button id="playOverlay" type="button" aria-label="Play preview"><span>Play</span></button>
     </main>
+    <script src="./project-data.js"></script>
     <script src="./sing-along.js"></script>
-    <script src="./film-runtime.js"></script>
+    <script src="./film.js"></script>
     <script>
-      const PROJECT = {{PROJECT_JSON}}
+      const PROJECT = window.PROJECT
       const params = new URLSearchParams(location.search)
       if (params.has('export')) document.body.classList.add('export')
+      if (params.has('preview')) document.body.classList.add('preview')
       const audio = new Audio(PROJECT.audio)
       let film = null
       let playing = false
@@ -68,12 +77,19 @@
         }
         requestAnimationFrame(tick)
       }
-      document.getElementById('bPlay').onclick = async () => {
+      const setPlaying = async (next) => {
         if (!film) return
-        playing = !playing
+        if (!PROJECT.audio) { ui.status.textContent = 'Upload a song before previewing.'; return }
+        playing = next
         ui.play.textContent = playing ? 'Pause' : 'Play'
-        if (playing) { await audio.play(); tick() } else audio.pause()
+        document.body.classList.toggle('playing', playing)
+        document.querySelector('#playOverlay span').textContent = playing ? 'Pause' : 'Play'
+        if (playing) {
+          try { await audio.play(); tick() } catch (error) { playing = false; ui.play.textContent = 'Play'; document.body.classList.remove('playing'); ui.status.textContent = String(error) }
+        } else audio.pause()
       }
+      document.getElementById('bPlay').onclick = () => setPlaying(!playing)
+      document.getElementById('playOverlay').onclick = () => setPlaying(!playing)
       ui.scrub.oninput = () => seekTo(parseFloat(ui.scrub.value))
       document.getElementById('bExport').onclick = () => {
         ui.status.textContent = 'Use Export in the studio for a server MP4, or Shift-refresh after the worker finishes.'
@@ -88,10 +104,12 @@
           height: PROJECT.height,
           renderFrame: async (index) => { await film.renderExact(index / PROJECT.fps); return true },
         }
-        await film.renderExact(0)
-        syncUi(0)
+        const poster = params.has('preview') ? Math.min(1.2, PROJECT.duration || 0) : 0
+        audio.currentTime = poster
+        await film.renderExact(poster)
+        syncUi(poster)
         window.__MOTION.isReady = true
-        if (film.missing.length) ui.status.textContent = `Missing ${film.missing.length} asset(s)`
+        if (film.missing && film.missing.length) ui.status.textContent = `Missing ${film.missing.length} asset(s)`
       }
       boot().catch((error) => { console.error(error); ui.status.textContent = String(error) })
     </script>

@@ -15,7 +15,7 @@ const run = async () => {
       },
     })
   }
-  await db.update(user).set({ role: 'admin', banned: false }).where(eq(user.email, env.adminEmail))
+  await db.update(user).set({ role: 'admin', banned: false, monthlyCredits: env.defaultMonthlyCredits }).where(eq(user.email, env.adminEmail))
 
   const existingUser = await db.select().from(user).where(eq(user.email, env.testUserEmail)).limit(1)
   if (!existingUser.length) {
@@ -27,7 +27,7 @@ const run = async () => {
       },
     })
   }
-  await db.update(user).set({ role: 'user', banned: false }).where(eq(user.email, env.testUserEmail))
+  await db.update(user).set({ role: 'user', banned: false, monthlyCredits: env.defaultMonthlyCredits }).where(eq(user.email, env.testUserEmail))
   await pool.end()
   console.log(`Admin ready: ${env.adminEmail}`)
   console.log(`Test user ready: ${env.testUserEmail}`)

@@ -21,7 +21,6 @@
     video.muted = true
     video.playsInline = true
     video.preload = 'auto'
-    video.crossOrigin = 'anonymous'
     video.onloadeddata = () => resolve(video)
     video.onerror = () => reject(new Error(`Missing video ${src}`))
     video.src = src
@@ -98,7 +97,7 @@
 
       const primeVideos = async (t) => {
         const shot = shotAt(t)
-        const video = shot?.plate ? videos[shot.plate] : null
+        const video = (shot?.plate && videos[shot.plate]) || Object.values(videos)[0] || null
         if (!video) return
         const local = Math.max(0, t - shot.from)
         if (Math.abs((video.currentTime || 0) - local) > 0.04) {
@@ -117,7 +116,9 @@
         const shot = shotAt(t)
         if (shot) {
           const u = clamp((t - shot.from) / Math.max(0.001, shot.to - shot.from))
-          const media = (shot.plate && (videos[shot.plate] || plates[shot.plate])) || null
+          const fallback = Object.values(videos)[0] || Object.values(plates)[0] || null
+          const assigned = shot.plate ? (videos[shot.plate] || plates[shot.plate]) : null
+          const media = assigned || fallback
           if (media) coverDraw(ctx, media, W, H, shot.kb || [1.04, 0.5, 0.5, 1.12, 0.5, 0.5], u)
           if (shot.kind === 'title') {
             ctx.fillStyle = 'rgba(16,12,8,0.35)'
