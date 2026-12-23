@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/input'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { JobStrip, Section, Segments, Slider, Swatch } from './parts'
+import { Dots, Fold, FoldAll, JobStrip, Section, Segments, Slider, Swatch } from './parts'
 import { BackdropSection } from './BackdropSection'
 import { BarSection } from './BarSection'
 import { BrandSection, TitleSection } from './BrandSection'
@@ -21,10 +21,20 @@ const lookArt: Record<TemplateId, (p: Palette) => ReactNode> = {
   cinematic: (p) => <><rect width="160" height="90" fill="#6b5a48" /><Hills p={p} /></>,
   album: (p) => <><rect width="160" height="90" fill={p.accent} /><g transform="rotate(-5 80 45)"><rect x="34" y="10" width="92" height="66" fill="#fbf7ee" /><svg x="39" y="15" width="82" height="48" viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice"><rect width="160" height="90" fill="#8fa2a0" /><Hills p={p} /></svg></g></>,
   neon: (p) => <><rect width="160" height="90" fill={p.ink} /><circle cx="80" cy="50" r="24" fill={p.accent} /><rect y="54" width="160" height="36" fill={p.ink} /><path d="M0 54H160M0 62H160M0 74H160M80 54V90M60 54 22 90M100 54l38 36M40 54-30 90M120 54l70 36" stroke={p.ball} strokeWidth="1.2" /></>,
+  sunset: (p) => <><rect width="160" height="90" fill={p.ink} /><circle cx="80" cy="36" r="28" fill={p.ball} /><path d="M52 36a28 28 0 0 0 56 0Z" fill={p.accent} /><path d="M50 34H110M50 41H110M50 48H110" stroke={p.ink} strokeWidth="2.4" /><path d="M0 34 18 22 34 44 46 38 60 54H0ZM160 34 142 22 126 44 114 38 100 54H160Z" fill={p.ink} stroke={p.accent} strokeWidth="1.2" /><rect y="54" width="160" height="36" fill={p.ink} /><path d="M0 54H160M0 60H160M0 70H160M0 84H160M80 54V90M62 54 34 90M98 54l28 36M44 54-14 90M116 54l58 36" stroke={p.accent} strokeWidth="1.2" /></>,
+  tunnel: (p) => <><rect width="160" height="90" fill={p.ink} /><path d="M0 0 160 90M160 0 0 90M53 0 107 90M107 0 53 90M0 30 160 60M0 60 160 30" stroke={p.ball} strokeWidth=".8" opacity=".6" />{[5, 10, 18, 30, 46, 68].map((r, i) => <rect key={r} x={80 - r} y={45 - r * 0.56} width={r * 2} height={r * 1.12} fill={i ? 'none' : p.accent} stroke={i % 3 ? p.accent : p.ball} strokeWidth={0.8 + i * 0.45} transform={`rotate(${12 - i * 2} 80 45)`} />)}</>,
+  highway: (p) => <><rect width="160" height="90" fill={p.ink} /><circle cx="80" cy="40" r="20" fill={p.accent} opacity=".3" /><path d="M80 40-20 90M80 40 180 90" stroke={p.accent} strokeWidth="1.6" /><path d="M80 48v4M80 58v7M80 73v13" stroke={p.light} strokeWidth="2" /><path d="M76 41 12 78M72 44 40 82M70 42 0 62" stroke={p.accent} strokeWidth="2.6" strokeLinecap="round" /><path d="M84 41 148 78M88 44 120 82M90 42 160 62" stroke={p.ball} strokeWidth="2.6" strokeLinecap="round" /><path d="M8 80V6H26M152 80V6H134M46 58V22H54M114 58V22H106" fill="none" stroke={p.ball} opacity=".7" /></>,
+  waves: (p) => <><rect width="160" height="90" fill={p.ink} />{[0, 1, 2, 3, 4, 5, 6].map((i) => <path key={i} d={`M0 ${18 + i * 9}Q20 ${8 + i * 9} 40 ${18 + i * 9}T80 ${14 + i * 9} 120 ${20 + i * 9} 160 ${16 + i * 9}`} fill="none" stroke={i < 4 ? p.accent : p.ball} strokeWidth="1.5" opacity={i % 3 ? 0.55 : 1} />)}</>,
   vinyl: (p) => <><rect width="160" height="90" fill={p.ink} /><circle cx="54" cy="45" r="34" fill="#0a0909" /><circle cx="54" cy="45" r="27" fill="none" stroke="#fff" opacity=".15" /><circle cx="54" cy="45" r="13" fill={p.accent} /><circle cx="54" cy="45" r="2" fill={p.ink} /><rect x="100" y="34" width="44" height="7" rx="2" fill={p.light} /><rect x="100" y="47" width="26" height="4" rx="2" fill={p.accent} /></>,
   concert: (p) => <><rect width="160" height="90" fill={p.ink} /><rect x="42" y="12" width="76" height="42" fill={p.accent} opacity=".5" /><path d="M20 0 60 80H36ZM140 0 100 80h24Z" fill={p.ball} opacity=".4" /><path d="M80 0 70 80h20Z" fill={p.light} opacity=".3" /><path d="M0 90V78q8-9 16 0t16 0 16 0 16 0 16 0 16 0 16 0 16 0 16 0 16 0V90Z" /></>,
   vhs: (p) => <><rect width="160" height="90" fill="#3d4a52" /><Hills p={p} /><path d={Array.from({ length: 22 }, (_, i) => `M0 ${i * 4 + 2}H160`).join('')} stroke="#000" strokeWidth="1.4" opacity=".4" /><path d="m12 10 9 5-9 5Z" fill={p.light} /><rect x="112" y="12" width="36" height="6" fill={p.light} /></>,
   blank: () => <><defs><linearGradient id="blank" x2="0" y2="1"><stop stopColor="#2b1b5e" /><stop offset="1" stopColor="#c2487e" /></linearGradient></defs><rect width="160" height="90" fill="url(#blank)" /></>,
+  blossom: (p) => <><rect width="160" height="90" fill={p.accent} /><rect width="160" height="90" fill={p.ink} opacity=".45" /><path d="M160 4Q120 16 78 12M126 13Q112 28 98 34" fill="none" stroke={p.ink} strokeWidth="3" strokeLinecap="round" />{[[80, 12, 7], [98, 32, 7], [112, 15, 8], [134, 10, 9], [148, 20, 7]].map(([x, y, r]) => <g key={x} fill="#ffe3ec">{[0, 1, 2, 3, 4].map((i) => <circle key={i} cx={x + Math.sin(i * 1.257) * r * 0.55} cy={y - Math.cos(i * 1.257) * r * 0.55} r={r * 0.45} />)}<circle cx={x} cy={y} r={r * 0.2} fill={p.ball} /></g>)}{[[22, 24], [44, 50], [70, 38], [96, 64], [124, 48], [30, 74], [142, 72]].map(([x, y]) => <ellipse key={x} cx={x} cy={y} rx="4.6" ry="2.6" transform={`rotate(${x * 3} ${x} ${y})`} fill="#ffc9da" />)}</>,
+  lantern: (p) => <><rect width="160" height="90" fill={p.ink} /><circle cx="130" cy="20" r="8" fill={p.light} /><path d="M0 76Q40 60 80 72T160 66V90H0Z" fill={p.accent} opacity=".22" />{[[34, 40, 1.5], [72, 24, 0.9], [92, 54, 1.2], [122, 48, 0.7], [54, 68, 0.8], [14, 18, 0.6]].map(([x, y, s]) => <g key={x} transform={`translate(${x} ${y}) scale(${s})`}><circle r="17" fill={p.accent} opacity=".2" /><path d="M-4.5 8C-6 2-9-10 0-10S6 2 4.5 8Z" fill={p.ball} /><path d="M-4.5 8C-5 4-6 0-6-2H6C6 0 5 4 4.5 8Z" fill={p.accent} /></g>)}</>,
+  rain: (p) => <><rect width="160" height="90" fill="#33505f" /><g opacity=".45"><Hills p={p} /></g>{[[20, 22, 4], [38, 58, 6], [58, 30, 3], [76, 66, 4], [94, 18, 5], [112, 52, 7], [134, 30, 4], [146, 70, 5], [66, 12, 2.5], [12, 72, 3]].map(([x, y, r]) => <g key={x}>{r > 4.5 ? <path d={`M${x} ${y}V${y - 34}`} stroke={p.light} strokeWidth={r * 0.7} opacity=".2" /> : null}<ellipse cx={x} cy={y} rx={r} ry={r * 1.25} fill={p.accent} opacity=".75" /><circle cx={x - r * 0.3} cy={y - r * 0.5} r={r * 0.24} fill="#fff" /></g>)}</>,
+  lights: (p) => <><rect width="160" height="90" fill={p.ink} />{[[22, 30, 16], [50, 58, 20], [78, 26, 12], [104, 56, 17], [132, 30, 21], [146, 70, 11], [16, 72, 10], [90, 74, 9]].map(([x, y, r], i) => <circle key={x} cx={x} cy={y} r={r} fill={i % 2 ? p.ball : p.accent} stroke={i % 2 ? p.ball : p.accent} fillOpacity=".4" strokeOpacity=".7" />)}</>,
+  aurora: (p) => <><defs><linearGradient id="aurora-a" x2="0" y2="1"><stop stopColor={p.accent} stopOpacity="0" /><stop offset="1" stopColor={p.accent} /></linearGradient><linearGradient id="aurora-b" x2="0" y2="1"><stop stopColor={p.ball} stopOpacity="0" /><stop offset="1" stopColor={p.ball} /></linearGradient></defs><rect width="160" height="90" fill={p.ink} /><path d="M0 8Q40-8 80 8T160 2V40Q120 54 80 38T0 46Z" fill="url(#aurora-b)" opacity=".7" /><path d="M0 22Q40 34 80 18T160 24V56Q120 44 80 58T0 52Z" fill="url(#aurora-a)" opacity=".8" /><path d="M0 74 34 58l26 14 34-20 30 18 36-12v32H0Z" fill="#030912" /></>,
+  film: (p) => <><rect width="160" height="90" fill="#8d7150" /><Hills p={p} /><path d="M46 0V90M118 0V90" stroke={p.light} opacity=".5" /><path d="m24 20 5 3M92 66l-4 5M134 50l5-2M66 34l2 4" stroke={p.ink} strokeWidth="1.6" strokeLinecap="round" /><path fillRule="evenodd" d="M0 0H160V90H0ZM12 5Q5 5 5 12V78Q5 85 12 85H148Q155 85 155 78V12Q155 5 148 5Z" fill="#0a0602" /></>,
   minimal: (p) => <><defs><radialGradient id="soft"><stop stopColor={p.accent} stopOpacity=".8" /><stop offset="1" stopColor={p.accent} stopOpacity="0" /></radialGradient></defs><rect width="160" height="90" fill={p.ink} /><ellipse cx="50" cy="36" rx="70" ry="50" fill="url(#soft)" /><rect x="40" y="40" width="80" height="9" rx="3" fill={p.light} /></>,
 }
 
@@ -73,7 +83,7 @@ const AiDirector = ({ studio, ai }: { studio: Studio; ai: boolean }) => {
     } catch (error) { studio.say((error as Error).message, true) }
   }
   return (
-    <Section title="AI director" aside={ai && credits.data ? <span className="text-[13px] text-mute">{credits.data.remainingCredits} credits left</span> : null}>
+    <Fold title="AI director" now={doc.filmSource === 'ai' ? 'Showing' : working ? 'Working' : ''} aside={ai && credits.data ? <span className="text-[13px] text-mute">{credits.data.remainingCredits} credits left</span> : null}>
       <p className="mb-3 text-[13px] text-mute">{ai ? 'Describe a film and the AI codes a one-off version from your pictures, lyrics and this look.' : 'Add XAI_API_KEY to .env and restart to have the AI code a one-off film for this song.'}</p>
       {ai ? <Textarea rows={3} aria-label="Directions for the AI" placeholder="Dark romantic ballad. Slow, rainy, warm light on the chorus." value={doc.instructions || ''} onChange={(event) => studio.change({ instructions: event.target.value }, 'instructions')} /> : null}
       <div className="mt-3"><JobStrip studio={studio} types={['produce']} labels={{ produce: 'Directing your film. This takes a few minutes.' }} /></div>
@@ -88,43 +98,42 @@ const AiDirector = ({ studio, ai }: { studio: Studio; ai: boolean }) => {
           ))}
         </ul>
       ) : null}
-    </Section>
+    </Fold>
   )
 }
 
 export const StylePanel = ({ studio, transport, ai }: { studio: Studio; transport: Transport; ai: boolean }) => {
   const doc = studio.doc as ProjectDoc
   const aiFilm = doc.filmSource === 'ai'
-  // Dust belongs to the two-row lyric engine.
-  const twoRows = !aiFilm && (doc.lyricStyle === 'bounce-ball' || doc.lyricStyle === 'fill-sweep')
   const palette = (key: keyof Palette) => (value: string) => studio.change({ palette: { ...doc.palette, [key]: value } }, `palette-${key}`)
   return (
     <>
-      <Section title="Look">
+      <FoldAll />
+      <Fold title="Background look" now={aiFilm ? 'AI film' : templates.find((look) => look.id === doc.templateId)?.name}>
         {aiFilm ? <p className="mb-3 rounded-lg bg-raised p-3 text-[13px]">You are watching the AI film. Pick a look to go back to the studio version.</p> : null}
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-3 gap-1.5">
           {templates.map((look) => {
             const chosen = !aiFilm && doc.templateId === look.id
             return (
               <button key={look.id} type="button" aria-pressed={chosen} title={look.description} onClick={() => studio.change({ templateId: look.id, palette: { ...look.palette }, filmSource: 'studio' })}
                 className={cn('overflow-hidden rounded-lg border-2 bg-raised text-left', chosen ? 'border-lyric' : 'border-transparent hover:border-line')}>
                 <svg viewBox="0 0 160 90" className="block w-full" aria-hidden="true">{lookArt[look.id](chosen ? doc.palette : look.palette)}</svg>
-                <span className="block px-2 py-1.5 text-[13px] font-semibold">{look.name}</span>
+                <span className="block truncate px-1 py-1 text-center text-xs tracking-tight">{look.name}</span>
               </button>
             )
           })}
         </div>
-      </Section>
+      </Fold>
       {!aiFilm && doc.templateId === 'blank' ? <BackdropSection studio={studio} /> : null}
-      <Section title="Colours">
+      <Fold title="Colours" now={<Dots colors={[doc.palette.light, doc.palette.accent, doc.palette.ball, doc.palette.ink]} />}>
         <div className="grid grid-cols-4">
           <Swatch label="Words" value={doc.palette.light} onChange={palette('light')} />
           <Swatch label="Sung" value={doc.palette.accent} onChange={palette('accent')} />
           <Swatch label="Ball" value={doc.palette.ball} onChange={palette('ball')} />
           <Swatch label="Shadow" value={doc.palette.ink} onChange={palette('ink')} />
         </div>
-      </Section>
-      <Section title="Lyric animation">
+      </Fold>
+      <Fold title="Lyric animation" now={lyricStyles.find((style) => style.id === doc.lyricStyle)?.name}>
         <div className="-mx-2 space-y-1">
           {lyricStyles.map((style) => <Row key={style.id} chosen={doc.lyricStyle === style.id} onClick={() => studio.change({ lyricStyle: style.id })} art={styleArt[style.id]} name={style.name} description={style.description} />)}
         </div>
@@ -141,9 +150,9 @@ export const StylePanel = ({ studio, transport, ai }: { studio: Studio; transpor
           {!aiFilm ? <Segments label="Lead-in" value={doc.leadIn || 'bar'} options={leadIns} onChange={(leadIn) => studio.change({ leadIn })} /> : null}
           {!aiFilm ? <p className="text-[13px] text-mute">Shows when to come in after a pause of about two beats or more. The bar reaches the first word as it is sung.</p> : null}
         </div>
-      </Section>
-      {twoRows ? (
-        <Section title="Star dust">
+      </Fold>
+      {!aiFilm ? (
+        <Fold title="Star dust" now={lyricDusts.find((item) => item.id === (doc.lyricDust || 'dust'))?.name}>
           <div role="group" aria-label="Star dust" className="grid grid-cols-4 gap-1.5">
             {lyricDusts.map((item) => {
               const chosen = (doc.lyricDust || 'dust') === item.id
@@ -155,7 +164,7 @@ export const StylePanel = ({ studio, transport, ai }: { studio: Studio; transpor
               )
             })}
           </div>
-        </Section>
+        </Fold>
       ) : null}
       {!aiFilm ? (
         <>
@@ -189,11 +198,11 @@ export const EqualizerPanel = ({ studio }: { studio: Studio }) => {
   return (
     <>
       <Section title="Equalizer">
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-3 gap-1.5">
           {equalizers.map((item) => (
             <button key={item.id} type="button" aria-pressed={eq.type === item.id} onClick={() => set({ type: item.id })} className={cn('overflow-hidden rounded-lg border-2 bg-raised', eq.type === item.id ? 'border-lyric' : 'border-transparent hover:border-line')}>
               <svg viewBox="0 0 80 42" className="block w-full bg-ink" style={{ color }} fill="currentColor" aria-hidden="true">{eqArt[item.id]}</svg>
-              <span className="block px-2 py-1.5 text-left text-[13px] font-semibold">{item.name}</span>
+              <span className="block truncate px-1.5 py-1 text-left text-xs">{item.name}</span>
             </button>
           ))}
         </div>

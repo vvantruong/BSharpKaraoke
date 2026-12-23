@@ -1,4 +1,5 @@
-import { useState, type DragEvent, type ReactNode } from 'react'
+import { ChevronDownIcon } from '@heroicons/react/24/outline'
+import { useId, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode } from 'react'
 import type { Studio, Role } from './useStudio'
 import { cn } from '@/lib/utils'
 
@@ -11,6 +12,66 @@ export const Section = ({ title, aside, children }: { title: string; aside?: Rea
     {children}
   </section>
 )
+
+/* Sections fold to one line that shows the current choice. Normally one is open at a time, so the list stays short.
+   After Expand all they are all open, and each can be folded on its own. The browser remembers it. */
+type Folds = { all: boolean; open: string; closed: string[] }
+const FOLDS = 'studio-folds'
+const readFolds = (): Folds => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(FOLDS) || '{}')
+    return { all: saved.all === true, open: typeof saved.open === 'string' ? saved.open : '', closed: Array.isArray(saved.closed) ? saved.closed : [] }
+  } catch { return { all: false, open: '', closed: [] } }
+}
+let folds = readFolds()
+const watchers = new Set<() => void>()
+const setFolds = (next: Folds) => {
+  folds = next
+  try { localStorage.setItem(FOLDS, JSON.stringify(next)) } catch { /* Private windows may refuse. It still works until the page closes. */ }
+  watchers.forEach((tell) => tell())
+}
+const useFolds = () => useSyncExternalStore((tell) => { watchers.add(tell); return () => { watchers.delete(tell) } }, () => folds)
+
+export const FoldAll = () => {
+  const { all } = useFolds()
+  return (
+    <div className="flex justify-end border-b border-line/60 px-2 py-1">
+      <button type="button" onClick={() => setFolds({ all: !all, open: '', closed: [] })} className="h-7 rounded-md px-2 text-[13px] text-mute hover:bg-raised hover:text-text">{all ? 'Fold all' : 'Expand all'}</button>
+    </div>
+  )
+}
+
+export const Fold = ({ title, now, aside, children }: { title: string; now?: ReactNode; aside?: ReactNode; children: ReactNode }) => {
+  const state = useFolds()
+  const open = state.all ? !state.closed.includes(title) : state.open === title
+  const body = useId()
+  const section = useRef<HTMLElement>(null)
+  const toggle = () => {
+    if (state.all) setFolds({ ...state, closed: open ? [...state.closed, title] : state.closed.filter((item) => item !== title) })
+    else setFolds({ ...state, open: open ? '' : title })
+    // Folding the one above moves this one, so bring it back into view.
+    if (!open) requestAnimationFrame(() => section.current?.scrollIntoView({ block: 'nearest' }))
+  }
+  return (
+    <section ref={section} className="border-b border-line/60 last:border-0">
+      <h2>
+        <button type="button" aria-expanded={open} aria-controls={open ? body : undefined} onClick={toggle} className="flex h-12 w-full items-center gap-3 px-4 text-left text-sm hover:bg-raised">
+          <span className="shrink-0 font-semibold">{title}</span>
+          <span className="flex min-w-0 flex-1 items-center justify-end gap-1.5 text-[13px] text-mute"><span className="flex min-w-0 items-center gap-1.5 truncate">{now}</span></span>
+          <ChevronDownIcon aria-hidden="true" className={cn('size-4 shrink-0 text-mute transition-transform', open && 'rotate-180')} />
+        </button>
+      </h2>
+      {open ? (
+        <div id={body} className="px-4 pt-1 pb-4">
+          {aside ? <div className="mb-2 flex justify-end">{aside}</div> : null}
+          {children}
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
+export const Dots = ({ colors }: { colors: string[] }) => <>{colors.map((color, i) => <span key={i} className="size-4 rounded-full border border-line" style={{ background: color }} />)}</>
 
 export const Slider = ({ label, value, min = 0, max = 1, step = 0.01, show, onChange }: {
   label: string; value: number; min?: number; max?: number; step?: number; show?: string; onChange: (value: number) => void

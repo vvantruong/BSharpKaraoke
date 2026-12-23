@@ -63,6 +63,150 @@
     media.videoHeight || media.naturalHeight || media.height,
   ]
 
+  /* What some looks paint where a scene has no picture. The others use the colour clouds. */
+  const plates = {
+    blossom(g, t, palette, w, h) {
+      const sky = g.createLinearGradient(0, 0, 0, h)
+      sky.addColorStop(0, mix(palette.accent, palette.ink, 0.62))
+      sky.addColorStop(0.6, mix(palette.accent, palette.ink, 0.3))
+      sky.addColorStop(1, mix(palette.accent, palette.ink, 0.75))
+      g.fillStyle = sky
+      g.fillRect(0, 0, w, h)
+      const sun = g.createRadialGradient(w * 0.32, h * 0.36, 0, w * 0.32, h * 0.36, w * 0.4)
+      sun.addColorStop(0, alpha(palette.light, 0.55))
+      sun.addColorStop(1, alpha(palette.light, 0))
+      g.fillStyle = sun
+      g.fillRect(0, 0, w, h)
+      // A flowering branch reaches in from the top right.
+      g.save()
+      g.scale(w / 1920, h / 1080)
+      g.translate(1960, 60)
+      g.rotate(Math.sin(t * 0.5) * 0.012)
+      g.strokeStyle = mix(palette.ink, palette.accent, 0.12)
+      g.lineCap = 'round'
+      const twigs = [[26, [0, 0], [-260, 90], [-640, 120]], [12, [-250, 72], [-380, 180], [-460, 300]], [10, [-430, 108], [-560, 40], [-760, 60]], [8, [-600, 118], [-720, 170], [-860, 210]]]
+      for (const [wide, a, b, c] of twigs) {
+        g.lineWidth = wide
+        g.beginPath()
+        g.moveTo(...a)
+        g.quadraticCurveTo(...b, ...c)
+        g.stroke()
+      }
+      twigs.forEach(([, a, b, c], n) => {
+        for (let i = 0; i < 11; i += 1) {
+          const k = 0.12 + (i / 10) * 0.88
+          const at = (d) => lerp(lerp(a[d], b[d], k), lerp(b[d], c[d], k), k) + (hash(n * 31 + i * 3 + d) - 0.5) * 70
+          flower(g, at(0), at(1), 20 + hash(n * 7 + i) * 17, hash(i + n) * TAU, palette)
+        }
+      })
+      g.restore()
+    },
+
+    lantern(g, t, palette, w, h) {
+      const sky = g.createLinearGradient(0, 0, 0, h)
+      sky.addColorStop(0, palette.ink)
+      sky.addColorStop(1, mix(palette.ink, palette.accent, 0.42))
+      g.fillStyle = sky
+      g.fillRect(0, 0, w, h)
+      starfield(g, t, w, h * 0.7, palette.light, 110)
+      const [x, y, r] = [w * 0.8, h * 0.23, h * 0.085]
+      const halo = g.createRadialGradient(x, y, r * 0.8, x, y, r * 4)
+      halo.addColorStop(0, alpha(palette.light, 0.34))
+      halo.addColorStop(1, alpha(palette.light, 0))
+      g.fillStyle = halo
+      g.fillRect(0, 0, w, h)
+      g.fillStyle = palette.light
+      g.beginPath()
+      g.arc(x, y, r, 0, TAU)
+      g.fill()
+      ridge(g, w, h, 0.74, 0.1, 3, mix(palette.ink, palette.accent, 0.2))
+      ridge(g, w, h, 0.84, 0.07, 8, mix(palette.ink, palette.accent, 0.07))
+    },
+
+    aurora(g, t, palette, w, h) {
+      const sky = g.createLinearGradient(0, 0, 0, h)
+      sky.addColorStop(0, palette.ink)
+      sky.addColorStop(1, mix(palette.ink, palette.accent, 0.26))
+      g.fillStyle = sky
+      g.fillRect(0, 0, w, h)
+      starfield(g, t, w, h * 0.8, palette.light, 170)
+      ridge(g, w, h, 0.76, 0.13, 5, mix(palette.ink, '#000000', 0.35))
+    },
+  }
+
+  const starfield = (g, t, w, h, color, count) => {
+    g.save()
+    g.fillStyle = color
+    for (let i = 0; i < count; i += 1) {
+      g.globalAlpha = (0.25 + hash(i + 3) * 0.55) * (0.75 + 0.25 * Math.sin(t * (0.8 + hash(i) * 1.6) + i))
+      const size = (1.5 + hash(i + 9) ** 3 * 3) * (w / 1920)
+      g.beginPath()
+      g.arc(hash(i * 1.7) * w, hash(i * 2.9 + 1) * h, size, 0, TAU)
+      g.fill()
+    }
+    g.restore()
+  }
+
+  const ridge = (g, w, h, base, tall, seed, color) => {
+    g.fillStyle = color
+    g.beginPath()
+    g.moveTo(0, h)
+    for (let i = 0; i <= 48; i += 1) {
+      const x = i / 48
+      const rise = Math.sin(x * 5.1 + seed) * 0.5 + Math.sin(x * 11.7 + seed * 2.3) * 0.32 + Math.sin(x * 27 + seed) * 0.1
+      g.lineTo(x * w, (base - rise * tall) * h)
+    }
+    g.lineTo(w, h)
+    g.fill()
+  }
+
+  const petal = (g, size) => {
+    g.beginPath()
+    g.moveTo(0, size * 0.6)
+    g.bezierCurveTo(-size * 0.85, size * 0.1, -size * 0.5, -size * 0.75, -size * 0.1, -size * 0.62)
+    g.lineTo(0, -size * 0.46)
+    g.lineTo(size * 0.1, -size * 0.62)
+    g.bezierCurveTo(size * 0.5, -size * 0.75, size * 0.85, size * 0.1, 0, size * 0.6)
+    g.fill()
+  }
+
+  const flower = (g, x, y, size, turn, palette) => {
+    g.save()
+    g.translate(x, y)
+    g.rotate(turn)
+    g.fillStyle = mix(palette.accent, '#ffffff', 0.35 + hash(x) * 0.4)
+    for (let i = 0; i < 5; i += 1) {
+      g.save()
+      g.rotate((i * TAU) / 5)
+      g.translate(0, -size * 0.55)
+      petal(g, size)
+      g.restore()
+    }
+    g.fillStyle = palette.ball
+    g.beginPath()
+    g.arc(0, 0, size * 0.17, 0, TAU)
+    g.fill()
+    g.restore()
+  }
+
+  /* One curtain of light, bright at its foot, stretched into every strip of the ribbon. */
+  const curtains = {}
+  const curtain = (color) => {
+    if (!curtains[color]) {
+      const strip = layer(1, 256)
+      const c = strip.getContext('2d')
+      const fill = c.createLinearGradient(0, 0, 0, 256)
+      fill.addColorStop(0, alpha(color, 0))
+      fill.addColorStop(0.55, alpha(color, 0.3))
+      fill.addColorStop(0.88, alpha(color, 0.85))
+      fill.addColorStop(1, alpha(color, 0))
+      c.fillStyle = fill
+      c.fillRect(0, 0, 1, 256)
+      curtains[color] = strip
+    }
+    return curtains[color]
+  }
+
   const makeStage = (W, H) => {
     const shotLayer = layer(W, H)
     const tiny = layer(192, 108)
@@ -70,6 +214,10 @@
 
     /* No picture yet: slow colour clouds from the palette, so every look works from the first second. */
     const drawAmbient = (g, t, palette, w, h) => {
+      if (stage.plate) {
+        stage.plate(g, t, palette, w, h)
+        return
+      }
       g.fillStyle = palette.ink
       g.fillRect(0, 0, w, h)
       const blobs = [[0.24, 0.3, palette.accent, 0.42], [0.78, 0.22, palette.light, 0.16], [0.6, 0.8, palette.accent, 0.24]]
@@ -181,7 +329,8 @@
       }
     }
 
-    return { drawScene, drawAmbient }
+    const stage = { drawScene, drawAmbient, plate: null }
+    return stage
   }
 
   /* ------------------------------------------------------------------ looks */
@@ -200,6 +349,32 @@
     for (let i = 0; i < count; i += 1) {
       g.fillRect(hash(seed * 3.7 + i) * W, hash(seed * 1.9 + i * 7.3) * H, size, size)
     }
+  }
+
+  /* Two-colour night light over the picture, shared by the neon looks. */
+  const nightTint = (g, W, H, palette, dark) => {
+    g.globalCompositeOperation = 'multiply'
+    const duo = g.createLinearGradient(0, 0, W, H)
+    duo.addColorStop(0, mix(palette.accent, '#ffffff', 0.25))
+    duo.addColorStop(1, mix(palette.ball, palette.ink, 0.3))
+    g.fillStyle = duo
+    g.fillRect(0, 0, W, H)
+    g.globalCompositeOperation = 'source-over'
+    g.fillStyle = alpha(palette.ink, dark)
+    g.fillRect(0, 0, W, H)
+  }
+
+  /* A lit tube: the same path as a wide haze, a coloured line and a hot core. */
+  const tube = (g, color, width, strength = 1) => {
+    g.lineJoin = 'round'
+    g.lineCap = 'round'
+    for (const [wide, a, hot] of [[7, 0.12, 0], [3, 0.26, 0], [1, 0.95, 0.35]]) {
+      g.lineWidth = width * wide
+      g.strokeStyle = hot ? mix(color, '#ffffff', hot) : color
+      g.globalAlpha = clamp(a * strength)
+      g.stroke()
+    }
+    g.globalAlpha = 1
   }
 
   const looks = {
@@ -248,15 +423,7 @@
 
     neon(g, t, { W, H, stage, scene, palette, bass }) {
       stage.drawScene(g, scene, t, W, H, palette)
-      g.globalCompositeOperation = 'multiply'
-      const duo = g.createLinearGradient(0, 0, W, H)
-      duo.addColorStop(0, mix(palette.accent, '#ffffff', 0.25))
-      duo.addColorStop(1, mix(palette.ball, palette.ink, 0.3))
-      g.fillStyle = duo
-      g.fillRect(0, 0, W, H)
-      g.globalCompositeOperation = 'source-over'
-      g.fillStyle = alpha(palette.ink, 0.38)
-      g.fillRect(0, 0, W, H)
+      nightTint(g, W, H, palette, 0.38)
       const horizon = H * 0.62
       const floor = g.createLinearGradient(0, horizon, 0, H)
       floor.addColorStop(0, alpha(palette.ink, 0.1))
@@ -287,6 +454,214 @@
       g.lineTo(W, horizon)
       g.stroke()
       g.restore()
+    },
+
+    sunset(g, t, { W, H, stage, scene, palette, bass }) {
+      stage.drawScene(g, scene, t, W, H, palette)
+      nightTint(g, W, H, palette, scene.media ? 0.42 : 0.3)
+      const horizon = H * 0.6
+      const [x, y, r] = [W / 2, H * 0.4, H * 0.3]
+      const halo = g.createRadialGradient(x, y, r * 0.8, x, y, r * (2 + bass * 0.3))
+      halo.addColorStop(0, alpha(palette.accent, 0.5))
+      halo.addColorStop(1, alpha(palette.accent, 0))
+      g.fillStyle = halo
+      g.fillRect(0, 0, W, H)
+      g.save()
+      // The gaps are cut from the sun, so whatever is behind shows through them as they slide down.
+      g.beginPath()
+      let from = y - r
+      for (let i = 0; i < 8; i += 1) {
+        const k = (i + ((t * 0.25) % 1)) / 8
+        const at = y - r * 0.15 + k * r * 1.15
+        const gap = 2 + k * 22
+        g.rect(x - r, from, r * 2, Math.max(0, at - from))
+        from = at + gap
+      }
+      g.rect(x - r, from, r * 2, Math.max(0, y + r - from))
+      g.clip()
+      const sun = g.createLinearGradient(0, y - r, 0, y + r)
+      sun.addColorStop(0, mix(palette.ball, '#ffffff', 0.25))
+      sun.addColorStop(0.75, palette.accent)
+      g.fillStyle = sun
+      g.beginPath()
+      g.arc(x, y, r, 0, TAU)
+      g.fill()
+      g.restore()
+      const peaks = (side) => Array.from({ length: 8 }, (_, i) => {
+        const k = i / 7
+        return [side < 0 ? k * W * 0.4 : W - k * W * 0.4, horizon - (1 - k) * H * 0.2 * (i % 2 ? 1.1 : 0.55 + hash(i + side) * 0.2)]
+      })
+      for (const side of [-1, 1]) {
+        const line = peaks(side)
+        g.beginPath()
+        g.moveTo(side < 0 ? 0 : W, horizon)
+        line.forEach(([px, py]) => g.lineTo(px, py))
+        g.closePath()
+        g.fillStyle = mix(palette.ink, palette.accent, 0.1)
+        g.fill()
+        g.beginPath()
+        line.forEach(([px, py], i) => {
+          if (i) { g.moveTo(...line[i - 1]); g.lineTo(px, py) }
+          for (const lean of [-50, 50]) { g.moveTo(px, py); g.lineTo(px + lean, horizon) }
+        })
+        tube(g, palette.accent, 2, 0.75)
+      }
+      const floor = g.createLinearGradient(0, horizon, 0, H)
+      floor.addColorStop(0, mix(palette.ink, palette.accent, 0.34))
+      floor.addColorStop(0.5, palette.ink)
+      g.fillStyle = floor
+      g.fillRect(0, horizon, W, H - horizon)
+      g.beginPath()
+      for (let i = -16; i <= 16; i += 1) {
+        g.moveTo(W / 2 + i * 60, horizon)
+        g.lineTo(W / 2 + i * 400, H)
+      }
+      for (let i = 0; i < 12; i += 1) {
+        const z = ((i + (t * 1.1) % 1) / 12) ** 2.4
+        g.moveTo(0, horizon + z * (H - horizon))
+        g.lineTo(W, horizon + z * (H - horizon))
+      }
+      tube(g, palette.accent, 2.2, 0.6 + bass * 0.35)
+      g.beginPath()
+      g.moveTo(0, horizon)
+      g.lineTo(W, horizon)
+      tube(g, palette.ball, 4, 1)
+    },
+
+    tunnel(g, t, { W, H, stage, scene, palette, bass }) {
+      stage.drawScene(g, scene, t, W, H, palette)
+      nightTint(g, W, H, palette, scene.media ? 0.5 : 0.62)
+      const [cx, cy] = [W / 2 + Math.sin(t * 0.31) * 90, H * 0.45 + Math.sin(t * 0.23) * 40]
+      const ring = (z) => {
+        // Far rings sit at the vanishing point, near ones round the edge of the frame.
+        const s = 0.05 / (1.04 - z)
+        const turn = Math.sin(t * 0.2) * 0.16 + (1 - z) * 0.4 * Math.sin(t * 0.17)
+        const [x, y] = [lerp(cx, W / 2, z), lerp(cy, H / 2, z)]
+        return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => {
+          const [u, v] = [a * W * s, b * H * s]
+          return [x + u * Math.cos(turn) - v * Math.sin(turn), y + u * Math.sin(turn) + v * Math.cos(turn)]
+        })
+      }
+      const count = 14
+      const step = t * 0.9
+      g.save()
+      g.globalCompositeOperation = 'lighter'
+      g.beginPath()
+      const depths = Array.from({ length: 20 }, (_, i) => ring(i / 19))
+      for (let corner = 0; corner < 4; corner += 1) {
+        for (const k of [0, 1 / 3, 2 / 3]) {
+          depths.forEach((points, i) => {
+            const [a, b] = [points[corner], points[(corner + 1) % 4]]
+            g[i ? 'lineTo' : 'moveTo'](lerp(a[0], b[0], k), lerp(a[1], b[1], k))
+          })
+        }
+      }
+      tube(g, palette.ball, 1.6, 0.42)
+      for (let i = 0; i < count; i += 1) {
+        const z = (i + (step % 1)) / count
+        const id = Math.floor(step) - i
+        const points = ring(z)
+        g.beginPath()
+        points.forEach(([x, y], n) => g[n ? 'lineTo' : 'moveTo'](x, y))
+        g.closePath()
+        // Colour belongs to the frame, so it keeps it all the way out.
+        tube(g, id % 3 ? palette.accent : palette.ball, 1.5 + z ** 3 * 8, smooth(0, 0.25, z) * (0.6 + bass * 0.5))
+      }
+      g.restore()
+      const glow = g.createRadialGradient(cx, cy, 0, cx, cy, 300 + bass * 120)
+      glow.addColorStop(0, alpha(palette.accent, 0.5))
+      glow.addColorStop(1, alpha(palette.accent, 0))
+      g.fillStyle = glow
+      g.fillRect(0, 0, W, H)
+      vignette(g, W, H, palette.ink, 0.45)
+    },
+
+    highway(g, t, { W, H, stage, scene, palette, bass }) {
+      stage.drawScene(g, scene, t, W, H, palette)
+      nightTint(g, W, H, palette, scene.media ? 0.42 : 0.55)
+      const [vx, vy] = [W / 2 + Math.sin(t * 0.18) * 130, H * 0.47]
+      const road = g.createLinearGradient(0, vy, 0, H)
+      road.addColorStop(0, alpha(palette.ink, 0.2))
+      road.addColorStop(0.3, alpha(palette.ink, 0.92))
+      road.addColorStop(1, palette.ink)
+      g.fillStyle = road
+      g.fillRect(0, vy, W, H - vy)
+      // z runs from 0 at the horizon to 1 at the viewer; the road bends more the further it is.
+      const spot = (lane, high, z) => {
+        const k = z ** 2.6
+        return [lerp(vx, W / 2, Math.sqrt(k)) + lane * k * W, vy + (H * 1.08 - vy) * k * (1 - high)]
+      }
+      const streak = (lane, high, a, b) => {
+        g.beginPath()
+        for (let i = 0; i <= 10; i += 1) g[i ? 'lineTo' : 'moveTo'](...spot(lane, high, lerp(a, b, i / 10)))
+      }
+      g.save()
+      g.globalCompositeOperation = 'lighter'
+      for (const lane of [-1.05, 1.05]) {
+        streak(lane, 0, 0, 1)
+        tube(g, palette.accent, 3, 0.6 + bass * 0.3)
+      }
+      for (let i = 0; i < 9; i += 1) {
+        const z = (i + ((t * 1.6) % 1)) / 9
+        streak(0, 0, z, Math.min(1, z + 0.045))
+        tube(g, palette.light, 1 + z * 6, 0.75 * smooth(0, 0.3, z))
+      }
+      for (let i = 0; i < 34; i += 1) {
+        // Tail lights leave on the right, headlights arrive on the left.
+        const away = i % 2 === 0
+        const run = (t * (0.28 + hash(i) * 0.3) + hash(i + 20)) % 1
+        const head = (away ? 1 - run : run) * 1.35
+        const lane = (away ? 1 : -1) * (0.14 + hash(i * 3.3) * 0.8)
+        const [a, b] = [clamp(head - 0.3), clamp(head)]
+        if (b - a < 0.01) continue
+        streak(lane, 0.06 + hash(i + 7) * 0.16, a, b)
+        tube(g, away ? palette.ball : palette.accent, 1 + b ** 2 * 5, 0.7 * smooth(0, 0.35, b) + bass * 0.2)
+      }
+      for (let i = 0; i < 10; i += 1) {
+        // Lamps pass overhead on both sides.
+        const z = (i + ((t * 0.8) % 1)) / 10
+        for (const side of [-1, 1]) {
+          const [fx, fy] = spot(side * 1.2, 0, z)
+          const [tx, ty] = spot(side * 1.2, 1.7, z)
+          const [ax, ay] = spot(side * 0.95, 1.76, z)
+          g.beginPath()
+          g.moveTo(fx, fy)
+          g.lineTo(tx, ty)
+          g.lineTo(ax, ay)
+          tube(g, palette.ball, 0.6 + z ** 2 * 5, 0.5 * smooth(0.1, 0.5, z))
+        }
+      }
+      const glow = g.createRadialGradient(vx, vy, 0, vx, vy, 520)
+      glow.addColorStop(0, alpha(palette.accent, 0.55 + bass * 0.25))
+      glow.addColorStop(1, alpha(palette.accent, 0))
+      g.fillStyle = glow
+      g.fillRect(0, 0, W, H)
+      g.restore()
+      vignette(g, W, H, palette.ink, 0.5)
+    },
+
+    waves(g, t, { W, H, stage, scene, palette, bass, level }) {
+      stage.drawScene(g, scene, t, W, H, palette)
+      nightTint(g, W, H, palette, scene.media ? 0.5 : 0.66)
+      g.save()
+      g.globalCompositeOperation = 'lighter'
+      const rows = 15
+      for (let n = 0; n < rows; n += 1) {
+        const k = n / (rows - 1)
+        const high = 34 + 96 * Math.sin(k * Math.PI) + bass * 60 + (level || 0) * 26
+        g.beginPath()
+        for (let x = -20; x <= W + 20; x += 20) {
+          const u = x / W
+          const swell = 0.35 + 0.65 * Math.sin(u * Math.PI) ** 2
+          const y = Math.sin(u * 7 + t * 0.9 + n * 0.34) * 0.6 + Math.sin(u * 15 - t * 1.3 + n * 0.21) * 0.28 + Math.sin(u * 31 + t * 2.1 - n * 0.5) * 0.12
+          g[x < 0 ? 'moveTo' : 'lineTo'](x, H * (0.14 + k * 0.62) + y * high * swell)
+        }
+        // A pulse of light travels through the stack.
+        const lit = 0.5 + 0.55 * Math.max(0, Math.sin(k * 5 - t * 1.5)) ** 2
+        tube(g, k < 0.5 ? palette.accent : palette.ball, 2.4, lit + bass * 0.25)
+      }
+      g.restore()
+      vignette(g, W, H, palette.ink, 0.5)
     },
 
     vinyl(g, t, { W, H, stage, scene, palette, bass, project, font }) {
@@ -447,6 +822,224 @@
       stage.drawScene(g, scene, t, W, H, palette, 0.95)
       g.fillStyle = alpha(palette.ink, 0.42)
       g.fillRect(0, 0, W, H)
+    },
+
+    blossom(g, t, { W, H, stage, scene, palette }) {
+      stage.drawScene(g, scene, t, W, H, palette)
+      g.fillStyle = alpha(palette.accent, 0.08)
+      g.fillRect(0, 0, W, H)
+      vignette(g, W, H, palette.ink, 0.5)
+      for (let i = 0; i < 64; i += 1) {
+        // Later petals are nearer: bigger, faster and fainter.
+        const near = i / 63
+        const size = 12 + near ** 3 * 44
+        const fall = (hash(i * 3.1) + t * (0.035 + near * 0.05 + hash(i) * 0.02)) % 1
+        const x = ((hash(i * 5.3) + t * (0.012 + near * 0.012)) % 1) * (W + 200) - 100 + Math.sin(t * (0.7 + hash(i + 2) * 0.6) + i) * 46
+        g.save()
+        g.translate(x, fall * (H + 160) - 80)
+        g.rotate(t * (hash(i + 7) - 0.5) * 1.8 + i)
+        // Tumbling shows as the petal turning edge on.
+        g.scale(1, 0.35 + 0.65 * Math.abs(Math.sin(t * (0.6 + hash(i + 4)) + i * 2)))
+        g.globalAlpha = 0.92 - near ** 3 * 0.5
+        g.fillStyle = mix(palette.accent, '#ffffff', 0.2 + hash(i + 11) * 0.6)
+        petal(g, size)
+        g.restore()
+      }
+    },
+
+    lantern(g, t, { W, H, stage, scene, palette, bass }) {
+      stage.drawScene(g, scene, t, W, H, palette)
+      if (scene.media) {
+        g.fillStyle = alpha(palette.ink, 0.42)
+        g.fillRect(0, 0, W, H)
+      }
+      vignette(g, W, H, palette.ink, 0.5)
+      for (let i = 0; i < 26; i += 1) {
+        const near = (i / 25) ** 2
+        const size = 20 + near * 66
+        const rise = (hash(i * 2.3 + 4) + t * (0.011 + near * 0.024)) % 1
+        const x = ((i * 0.618 + 0.13) % 1) * W + Math.sin(t * 0.3 + i * 1.9) * (18 + near * 34)
+        const y = H + size * 2 - rise * (H + size * 4)
+        const glow = 0.8 + 0.12 * Math.sin(t * (2.2 + hash(i)) + i * 3) + bass * 0.15
+        g.save()
+        g.translate(x, y)
+        g.rotate(Math.sin(t * 0.6 + i) * 0.07)
+        const halo = g.createRadialGradient(0, 0, size * 0.3, 0, 0, size * 2.3)
+        halo.addColorStop(0, alpha(palette.accent, 0.42 * glow))
+        halo.addColorStop(1, alpha(palette.accent, 0))
+        g.fillStyle = halo
+        g.fillRect(-size * 2.3, -size * 2.3, size * 4.6, size * 4.6)
+        const paper = g.createLinearGradient(0, -size, 0, size * 0.8)
+        paper.addColorStop(0, mix(palette.ball, palette.ink, 0.25))
+        paper.addColorStop(0.6, mix(palette.accent, palette.ball, 0.35))
+        paper.addColorStop(1, mix(palette.accent, '#ffffff', clamp(0.65 * glow)))
+        g.fillStyle = paper
+        g.beginPath()
+        g.moveTo(-size * 0.42, size * 0.8)
+        g.bezierCurveTo(-size * 0.6, size * 0.2, -size * 0.86, -size * 0.95, 0, -size)
+        g.bezierCurveTo(size * 0.86, -size * 0.95, size * 0.6, size * 0.2, size * 0.42, size * 0.8)
+        g.fill()
+        g.fillStyle = mix(palette.accent, '#ffffff', 0.8)
+        g.beginPath()
+        g.ellipse(0, size * 0.8, size * 0.42, size * 0.09, 0, 0, TAU)
+        g.fill()
+        g.restore()
+      }
+    },
+
+    rain(g, t, { W, H, stage, scene, palette }) {
+      stage.drawScene(g, scene, t, W, H, palette, 0.6)
+      g.fillStyle = alpha(palette.ink, 0.3)
+      g.fillRect(0, 0, W, H)
+      // Rain falling outside.
+      g.strokeStyle = alpha(palette.light, 0.13)
+      g.lineWidth = 2
+      g.beginPath()
+      for (let i = 0; i < 90; i += 1) {
+        const y = ((hash(i * 1.3) + t * (1.1 + hash(i) * 0.7)) % 1) * (H + 200) - 100
+        const x = hash(i * 4.1) * (W + 100) - y * 0.06
+        g.moveTo(x, y)
+        g.lineTo(x - 5, y + 60 + hash(i + 2) * 50)
+      }
+      g.stroke()
+      const drop = (x, y, r, tall) => {
+        g.beginPath()
+        g.ellipse(x, y, r, r * tall, 0, 0, TAU)
+        const lens = g.createLinearGradient(0, y - r * tall, 0, y + r * tall)
+        lens.addColorStop(0, alpha(palette.ink, 0.5))
+        lens.addColorStop(0.55, alpha(palette.accent, 0.16))
+        lens.addColorStop(1, alpha(palette.light, 0.7))
+        g.fillStyle = lens
+        g.fill()
+        g.fillStyle = 'rgba(255,255,255,0.8)'
+        g.beginPath()
+        g.arc(x - r * 0.3, y - r * tall * 0.45, r * 0.17, 0, TAU)
+        g.fill()
+      }
+      for (let i = 0; i < 150; i += 1) {
+        // Each bead gathers, stays a while and dries, then another forms elsewhere.
+        const life = t / (9 + hash(i) * 9) + hash(i + 40)
+        const seed = i + Math.floor(life) * 151
+        const age = life % 1
+        const r = (3 + hash(seed + 5) ** 3 * 15) * smooth(0, 0.12, age) * (1 - smooth(0.88, 1, age))
+        if (r > 0.6) drop(hash(seed * 1.9) * W, hash(seed * 3.3) * H, r, 1.12)
+      }
+      for (let i = 0; i < 13; i += 1) {
+        const run = t / (6 + hash(i + 60) * 7) + hash(i + 80)
+        const seed = i * 17 + Math.floor(run) * 29
+        const k = run % 1
+        // It slides in fits and starts.
+        const y = (k + Math.sin(k * 25 + i) * 0.018) * (H + 420) - 60
+        const r = 9 + hash(seed) * 8
+        const at = (v) => hash(seed * 2.7) * W + Math.sin(v * 0.011 + seed) * 13
+        const trail = g.createLinearGradient(0, y - 330, 0, y)
+        trail.addColorStop(0, alpha(palette.light, 0))
+        trail.addColorStop(1, alpha(palette.light, 0.3))
+        g.strokeStyle = trail
+        g.lineWidth = r * 0.95
+        g.beginPath()
+        for (let v = -330; v <= 0; v += 30) g.lineTo(at(y + v), y + v)
+        g.stroke()
+        drop(at(y), y, r, 1.4)
+      }
+      vignette(g, W, H, palette.ink, 0.6)
+    },
+
+    lights(g, t, { W, H, stage, scene, palette, bass }) {
+      stage.drawScene(g, scene, t, W, H, palette, 0.95)
+      g.fillStyle = alpha(palette.ink, 0.5)
+      g.fillRect(0, 0, W, H)
+      const colors = [palette.accent, palette.ball, mix(palette.accent, '#ffffff', 0.45), mix(palette.ball, '#5b6bff', 0.6)]
+      g.save()
+      g.globalCompositeOperation = 'lighter'
+      for (let i = 0; i < 46; i += 1) {
+        const near = hash(i * 2.1)
+        const r = (34 + near ** 2 * 120) * (1 + bass * 0.12 * hash(i + 6))
+        const x = hash(i * 3.7) * W + Math.sin(t * 0.17 + i * 2.2) * 70
+        const y = (0.12 + hash(i * 5.9) * 0.76) * H + Math.cos(t * 0.14 + i * 1.4) * 44
+        g.globalAlpha = (0.1 + (1 - near) * 0.24) * (0.72 + 0.28 * Math.sin(t * (0.4 + hash(i + 1) * 0.8) + i * 1.9)) + bass * 0.05
+        g.fillStyle = colors[i % 4]
+        g.strokeStyle = colors[i % 4]
+        g.lineWidth = 2 + r * 0.03
+        g.beginPath()
+        g.arc(x, y, r, 0, TAU)
+        g.fill()
+        g.stroke()
+      }
+      g.restore()
+      vignette(g, W, H, palette.ink, 0.7)
+    },
+
+    aurora(g, t, { W, H, stage, scene, palette, bass }) {
+      stage.drawScene(g, scene, t, W, H, palette)
+      if (scene.media) {
+        g.fillStyle = alpha(palette.ink, 0.5)
+        g.fillRect(0, 0, W, H)
+      }
+      g.save()
+      g.globalCompositeOperation = 'lighter'
+      const step = 8
+      const ribbons = [[palette.accent, 0.5, 0.46, 0.75], [palette.ball, 0.4, 0.42, 0.6], [palette.accent, 0.62, 0.36, 0.4]]
+      ribbons.forEach(([color, foot, tall, strength], n) => {
+        const light = curtain(color)
+        for (let x = 0; x < W; x += step) {
+          const u = x / W
+          const wave = Math.sin(u * 5.2 + t * 0.21 + n * 2.1) * 0.075 + Math.sin(u * 11 - t * 0.33 + n) * 0.028
+          const folds = 0.62 + 0.24 * Math.sin(u * 34 + t * 0.8 + n * 4 + wave * 40) + 0.14 * Math.sin(u * 83 - t * 1.1 + n)
+          const reach = 0.55 + 0.45 * Math.sin(u * 3.4 + t * 0.16 + n * 1.8)
+          g.globalAlpha = clamp(strength * folds * reach * (0.85 + bass * 0.3))
+          const high = H * tall * (0.8 + 0.2 * Math.sin(u * 17 + t * 0.5 + n))
+          g.drawImage(light, x, H * (foot + wave) - high, step, high)
+        }
+      })
+      g.restore()
+      vignette(g, W, H, palette.ink, 0.45)
+    },
+
+    film(g, t, { W, H, stage, scene, palette }) {
+      const tick = Math.floor(t * 12)
+      // The frame weaves a little in the gate.
+      const [dx, dy] = [(hash(tick) - 0.5) * 3, (hash(tick + 50) - 0.5) * 5]
+      g.save()
+      g.translate(W / 2 + dx, H / 2 + dy)
+      g.scale(1.012, 1.012)
+      g.translate(-W / 2, -H / 2)
+      stage.drawScene(g, scene, t, W, H, palette)
+      g.restore()
+      g.save()
+      g.globalCompositeOperation = 'color'
+      g.fillStyle = mix(palette.accent, '#8a6a45', 0.5)
+      g.fillRect(0, 0, W, H)
+      g.restore()
+      g.fillStyle = alpha(palette.accent, 0.1)
+      g.fillRect(0, 0, W, H)
+      g.fillStyle = `rgba(0,0,0,${0.05 + hash(tick * 1.7) * 0.07})`
+      g.fillRect(0, 0, W, H)
+      for (let i = 0; i < 4; i += 1) {
+        const spell = Math.floor(t * (0.7 + i * 0.23)) + i * 97
+        if (hash(spell) < 0.45) continue
+        g.fillStyle = i % 2 ? 'rgba(20,12,4,0.3)' : 'rgba(255,244,220,0.24)'
+        g.fillRect(hash(spell * 1.3) * W + (hash(tick + i) - 0.5) * 5, 0, 1.5 + hash(spell + 3) * 1.5, H)
+      }
+      for (let i = 0; i < 9; i += 1) {
+        const s = tick * 9 + i
+        g.strokeStyle = i % 3 ? 'rgba(20,12,4,0.5)' : 'rgba(255,246,226,0.5)'
+        g.lineWidth = 2 + hash(s + 1) * 3
+        g.lineCap = 'round'
+        const [x, y] = [hash(s * 1.1) * W, hash(s * 2.3) * H]
+        g.beginPath()
+        g.moveTo(x, y)
+        g.quadraticCurveTo(x + (hash(s + 4) - 0.5) * 30, y + (hash(s + 5) - 0.5) * 30, x + (hash(s + 6) - 0.5) * 34, y + (hash(s + 7) - 0.5) * 34)
+        g.stroke()
+      }
+      speckle(g, t, W, H, 260, 'rgba(255,240,210,0.07)', 2)
+      vignette(g, W, H, '#120a03', 0.8)
+      // The dark rounded edge of the projector gate.
+      g.fillStyle = '#0a0602'
+      g.beginPath()
+      g.rect(0, 0, W, H)
+      g.roundRect(20 + dx, 18 + dy, W - 40, H - 36, 44)
+      g.fill('evenodd')
     },
 
     blank(g, t, { W, H, project }) {
@@ -663,8 +1256,9 @@
   }
 
   /* One-line-at-a-time engines: now and next, word pop, scrolling verse. */
-  const focusLyrics = (g, project, font, scale, underlay, style, breaks) => {
+  const focusLyrics = (g, project, font, scale, underlay, style, { drawBreaks: breaks, drawTrail }) => {
     const { palette, width: W = 1920, height: H = 1080 } = project
+    const sungInk = window.SingAlong.palette({ ink: palette.ink, light: palette.light, accent: palette.accent })
     const lead = project.leadIn || 'bar'
     const lines = cleanLines(project).map((line) => ({ ...line, a: line.w[0].fs, e: line.w[line.w.length - 1].fe }))
     markSections(lines).forEach((line) => { line.on = line.a; line.end = line.e })
@@ -759,20 +1353,54 @@
           g.translate(-cx, -(wy - lay.size * 0.35))
         }
         g.globalAlpha = opacity * (t >= word.fs ? 1 : idle)
-        g.lineWidth = lay.size * 0.12
-        g.strokeStyle = alpha(palette.ink, 0.85)
-        g.strokeText(word.w, wx, wy)
-        g.fillStyle = palette.light
-        g.fillText(word.w, wx, wy)
+        if (k < 1) {
+          g.lineWidth = lay.size * 0.12
+          g.strokeStyle = alpha(palette.ink, 0.85)
+          g.strokeText(word.w, wx, wy)
+          g.fillStyle = palette.light
+          g.fillText(word.w, wx, wy)
+        }
         if (k > 0) {
+          // The same finish as the two-row engine: a dark edge, a white bevel and shaded colour, with a soft glow.
+          const edge = wx - lay.size * 0.06 + (spot.w + lay.size * 0.12) * k
+          const left = wx - lay.size * 0.25
           g.globalAlpha = opacity
           g.beginPath()
-          g.rect(wx - 8, wy - lay.size * 1.3, (spot.w + 16) * k, lay.size * 1.8)
+          g.rect(left, wy - lay.size * 1.25, Math.max(0, (k < 1 ? edge : wx + spot.w + lay.size * 0.25) - left), lay.size * 1.7)
           g.clip()
-          g.fillStyle = palette.accent
+          // On a faded line the bevel would show through the letters, so it leaves as the line steps back.
+          const finish = smooth(0.6, 0.95, opacity)
+          if (finish > 0) {
+            g.shadowColor = alpha(palette.accent, 0.55 * finish)
+            g.shadowBlur = 18
+          }
+          g.lineWidth = lay.size * 0.15
+          g.strokeStyle = sungInk.outline
+          g.strokeText(word.w, wx, wy)
+          g.shadowBlur = 0
+          if (finish > 0) {
+            g.globalAlpha = opacity * finish
+            g.lineWidth = lay.size * 0.07
+            g.strokeStyle = sungInk.inner
+            g.strokeText(word.w, wx, wy)
+            g.globalAlpha = opacity
+          }
+          const shade = g.createLinearGradient(0, wy - lay.size * 0.9, 0, wy + lay.size * 0.15)
+          shade.addColorStop(0, sungInk.sung[0])
+          shade.addColorStop(0.42, sungInk.sung[1])
+          shade.addColorStop(1, sungInk.sung[2])
+          g.fillStyle = shade
           g.fillText(word.w, wx, wy)
         }
         g.restore()
+      })
+      // After all the words, so a trail is never hidden by the row above it.
+      line.w.forEach((word, i) => {
+        // The last speck is gone about two seconds after the word.
+        if (t <= word.fs || t > word.fe + 2.4) return
+        const spot = lay.words[i]
+        const to = Math.max(word.fe, word.fs + 0.08)
+        drawTrail(g, { text: word.w, seed: word.fs, x: x + spot.x, y: y + (spot.row - (lay.rows - 1) / 2) * height, w: spot.w, px: lay.size, from: word.fs, to, done: clamp((t - word.fs) / (to - word.fs)), vis: opacity, chorus: line.chorus }, t)
       })
       g.restore()
       g.restore()
@@ -921,7 +1549,7 @@
         const style = project.lyricStyle || 'bounce-ball'
         // The two-row engine also draws the progress bar for the other animations.
         const rows = singAlong(ctx, project, font, scale, underlay, style === 'bounce-ball', media)
-        lyrics = style === 'bounce-ball' || style === 'fill-sweep' ? rows : focusLyrics(ctx, project, font, scale, underlay, style, rows.drawBreaks)
+        lyrics = style === 'bounce-ball' || style === 'fill-sweep' ? rows : focusLyrics(ctx, project, font, scale, underlay, style, rows)
       }
 
       const sceneAt = (t) => {
@@ -975,6 +1603,7 @@
           level: window.KaraokeEq?.level(t) || 0,
         }
         ctx.globalAlpha = 1
+        stage.plate = plates[look] || null
         looks[look](ctx, t, env)
         drawTitle(ctx, t, env)
         lyrics?.render(ctx, t)

@@ -1,6 +1,6 @@
 import { backdropPresets, type Backdrop, type ProjectDoc } from '@bsharp/shared'
 import { Button } from '@/components/ui/button'
-import { Section, Segments, Slider, Swatch } from './parts'
+import { Fold, Segments, Slider, Swatch } from './parts'
 import type { Studio } from './useStudio'
 
 const css = ({ kind, colors, angle }: Pick<Backdrop, 'kind' | 'colors' | 'angle'>) => (
@@ -14,7 +14,7 @@ export const BackdropSection = ({ studio }: { studio: Studio }) => {
   const setColor = (index: number, value: string) => set({ colors: colors.map((color, i) => (i === index ? value : color)) }, `color-${index}`)
   const shown = kind === 'solid' ? colors.slice(0, 1) : colors
   return (
-    <Section title="Background colour">
+    <Fold title="Background colour" now={<span className="h-4 w-12 rounded border border-line" style={{ background: css(backdrop) }} />}>
       <div className="space-y-3">
         <Segments label="Fill" value={kind} options={[{ id: 'solid', name: 'Solid' }, { id: 'linear', name: 'Gradient' }, { id: 'radial', name: 'Glow' }]}
           onChange={(next) => set({ kind: next, colors: next !== 'solid' && colors.length < 2 ? [...colors, '#c2487e'] : colors })} />
@@ -40,6 +40,6 @@ export const BackdropSection = ({ studio }: { studio: Studio }) => {
         ) : null}
         <p className="text-[13px] text-mute">Your pictures stay in the timeline but are hidden in this look.</p>
       </div>
-    </Section>
+    </Fold>
   )
 }

@@ -107,7 +107,7 @@ Docker Desktop can run the same stack later with `docker compose up --build`. Lo
 2. **Lyrics**: paste them from anywhere. Chords, credits and timestamps are removed and each word is timed to the vocal. With no lyrics, the studio can listen and write them down.
 3. **Fix the words**: drag words between lines, drag lines to reorder, slide or trim words on the timeline, double-click to retype, or tap the timing in with the space bar.
 4. **Backgrounds**: drop in images and videos. "Arrange for me" cuts them to the song. Drag onto a scene to swap, drag a cut to move it.
-5. **Style** and **Equalizer**: eight looks (including Blank, a plain colour or gradient), five lyric animations, seven equalizer effects, star dust, colours and fonts. The title card takes a credits line. Your name and logo go on the progress bar, with your colours and an animated rider, and on an optional watermark in any corner. It fills the intro and any break of 7 seconds or more, a lead-in bar cues the first word after a shorter pause, and upcoming lines show ahead of the voice.
+5. **Style** and **Equalizer**: 18 background looks (including Blank, a plain colour or gradient), five lyric animations, seven equalizer effects, star dust, colours and fonts. The title card takes a credits line. Your name and logo go on the progress bar, with your colours and one of 15 animated riders, and on an optional watermark in any corner. It fills the intro and any break of 7 seconds or more, a lead-in bar cues the first word after a shorter pause, and upcoming lines show ahead of the voice.
 6. **Export**: 1080p MP4 with the backing track as sound. You can keep editing while it renders.
 
 ### Versions in other keys

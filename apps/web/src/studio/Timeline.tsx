@@ -51,6 +51,9 @@ export const Timeline = ({ studio, transport, pick, onPick, scene, onScene }: Pr
   const scroller = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const head = useRef<HTMLDivElement>(null)
+  // Set while the user looks at another part of the song, so playback does not pull the view back.
+  const away = useRef(false)
+  const last = useRef({ time: transport.time, playing: transport.playing })
   const [view, setView] = useState({ left: 0, width: 900 })
   const [pps, setPps] = useState(64)
   const [snap, setSnap] = useState(true)
@@ -118,9 +121,14 @@ export const Timeline = ({ studio, transport, pick, onPick, scene, onScene }: Pr
     const place = (time: number, playing: boolean, first = false) => {
       if (head.current) head.current.style.transform = `translateX(${time * pps}px)`
       const el = scroller.current
+      // Starting playback or jumping to another moment brings the playhead back into view.
+      if ((playing && !last.current.playing) || Math.abs(time - last.current.time) > 0.4) away.current = false
+      last.current = { time, playing }
       if (first || !el) return
       const x = time * pps - el.scrollLeft
       const room = el.clientWidth - LABEL
+      if (x >= 0 && x <= room * 0.85) away.current = false
+      if (away.current) return
       if (x > room * (playing ? 0.85 : 1) || x < 0) el.scrollLeft = Math.max(0, time * pps - room * 0.15)
     }
     place(transport.time, false, true)
@@ -143,8 +151,11 @@ export const Timeline = ({ studio, transport, pick, onPick, scene, onScene }: Pr
     const value = Math.min(220, Math.max(4, next))
     const el = scroller.current
     const x = el ? transport.time * pps - el.scrollLeft : 0
+    const half = el ? (el.clientWidth - LABEL) / 2 : 0
+    const middle = el ? (el.scrollLeft + half) / pps : 0
     setPps(value)
-    requestAnimationFrame(() => { if (el) el.scrollLeft = transport.time * value - Math.min(Math.max(x, 60), el.clientWidth / 2) })
+    // Zooms around the playhead, or around the middle when the view was dragged away from it.
+    requestAnimationFrame(() => { if (el) el.scrollLeft = away.current ? middle * value - half : transport.time * value - Math.min(Math.max(x, 60), el.clientWidth / 2) })
   }
 
   const timeAt = (clientX: number) => {
@@ -171,6 +182,17 @@ export const Timeline = ({ studio, transport, pick, onPick, scene, onScene }: Pr
     if (event.button) return
     transport.seek(timeAt(event.clientX))
     track(event, (_, next) => transport.seek(timeAt(next.clientX)))
+  }
+
+  /* Slides the view and leaves the playhead where it is. On the ruler, a click without a drag still moves the playhead. */
+  const pan = (event: ReactPointerEvent, click = false) => {
+    const el = scroller.current
+    if (event.button || !el) return
+    const from = el.scrollLeft
+    track(event, (dx) => {
+      away.current = true
+      el.scrollLeft = from - dx
+    }, (moved, up) => { if (!moved && click && up.type === 'pointerup') transport.seek(timeAt(up.clientX)) })
   }
 
   const grabWord = (event: ReactPointerEvent, li: number, wi: number, edge: WordEdge) => {
@@ -284,7 +306,7 @@ export const Timeline = ({ studio, transport, pick, onPick, scene, onScene }: Pr
 
   return (
     <section aria-label="Timeline" className="flex shrink-0 flex-col border-t border-line bg-panel select-none">
-      <div className="flex h-10 items-center gap-1 px-2 text-[13px]">
+      <div className="flex h-10 cursor-grab touch-none items-center gap-1 px-2 text-[13px] active:cursor-grabbing" onPointerDown={(event) => { if (!(event.target as Element).closest('button, label')) pan(event) }}>
         <Button variant="ghost" size="icon" className="size-8" aria-label="Undo" title="Undo" disabled={!studio.canUndo || locked} onClick={studio.undo}><ArrowUturnLeftIcon className="size-4" /></Button>
         <Button variant="ghost" size="icon" className="size-8" aria-label="Redo" title="Redo" disabled={!studio.canRedo || locked} onClick={studio.redo}><ArrowUturnRightIcon className="size-4" /></Button>
         <label className="ml-2 flex items-center gap-1.5 text-mute"><input type="checkbox" className="accent-ball" checked={snap} onChange={(event) => setSnap(event.target.checked)} /> Snap<span className="hidden md:inline"> to the voice</span></label>
@@ -299,7 +321,7 @@ export const Timeline = ({ studio, transport, pick, onPick, scene, onScene }: Pr
         <div className="relative" style={{ width: width + LABEL }}>
           <div className="flex h-6">
             <div className={label} style={{ width: LABEL }} />
-            <div className="relative flex-1 cursor-ew-resize touch-none" onPointerDown={scrub}>
+            <div title="Drag to slide the timeline, click to move the playhead" className="relative flex-1 cursor-grab touch-none active:cursor-grabbing" onPointerDown={(event) => pan(event, true)}>
               {ticks.map((t) => <span key={t} className="absolute top-0 bottom-0 border-l border-line pl-1 text-[11px] leading-6 text-mute tabular-nums" style={{ left: t * pps }}>{clock(t)}</span>)}
             </div>
           </div>
@@ -370,7 +392,7 @@ export const Timeline = ({ studio, transport, pick, onPick, scene, onScene }: Pr
           </div>
 
           <div className="pointer-events-none absolute inset-y-0 z-10" style={{ left: LABEL }}>
-            <div ref={head} className="absolute inset-y-0 w-px bg-ball"><span className="absolute -top-0 -left-[5px] size-[11px] rounded-full bg-ball" /></div>
+            <div ref={head} className="absolute inset-y-0 w-px bg-ball"><span title="Drag the playhead" className="pointer-events-auto absolute -top-1 -left-2.5 size-5 cursor-ew-resize touch-none after:absolute after:top-1 after:left-[5px] after:size-[11px] after:rounded-full after:bg-ball" onPointerDown={scrub} /></div>
           </div>
         </div>
       </div>

@@ -52,10 +52,20 @@ export const templates = [
   { id: 'cinematic', name: 'Cinematic', description: 'Full-frame pictures with slow camera moves and film grain.', palette: defaultPalette },
   { id: 'album', name: 'Photo album', description: 'Each picture is a tilted print on warm paper.', palette: { ink: '#2a1c10', light: '#f4ead6', accent: '#d7b07a', ball: '#ff2424' } },
   { id: 'neon', name: 'Neon drive', description: 'Night colours, a glowing horizon and a moving grid.', palette: { ink: '#0b0620', light: '#f6efff', accent: '#ff4fd8', ball: '#35f2ff' } },
+  { id: 'sunset', name: 'Neon sunset', description: 'A striped sun sinks behind glowing peaks as the grid rolls in.', palette: { ink: '#160a2e', light: '#fff3fb', accent: '#ff6a9a', ball: '#ffb52e' } },
+  { id: 'tunnel', name: 'Neon tunnel', description: 'Glowing frames rush past as you fly through.', palette: { ink: '#050a1f', light: '#effcff', accent: '#2fe6ff', ball: '#b14dff' } },
+  { id: 'highway', name: 'Neon highway', description: 'Light trails streak by on a night road.', palette: { ink: '#0a0716', light: '#fff8f0', accent: '#ff9a3d', ball: '#ff3d7f' } },
+  { id: 'waves', name: 'Neon waves', description: 'Lines of light ripple and jump with the music.', palette: { ink: '#071019', light: '#f3fff9', accent: '#4dffb8', ball: '#4d8dff' } },
   { id: 'vinyl', name: 'Vinyl', description: 'A record spins with your picture on its label.', palette: { ink: '#17120f', light: '#fbf1df', accent: '#ff9d4d', ball: '#ffe066' } },
   { id: 'concert', name: 'Concert', description: 'Stage beams sweep around a big screen of your footage.', palette: { ink: '#060914', light: '#f2f6ff', accent: '#6aa8ff', ball: '#ffd23f' } },
   { id: 'vhs', name: 'VHS tape', description: 'Scanlines, colour bleed and a running tape counter.', palette: { ink: '#0d0f12', light: '#f1f5ea', accent: '#5dffa9', ball: '#ff3b5c' } },
   { id: 'minimal', name: 'Soft focus', description: 'Pictures melt into a blur so the words lead.', palette: { ink: '#141a22', light: '#ffffff', accent: '#ffc7a3', ball: '#ff6b4a' } },
+  { id: 'blossom', name: 'Blossom', description: 'Pink petals drift down over your pictures.', palette: { ink: '#2b1526', light: '#fff6f8', accent: '#ff9dbd', ball: '#ff4f7b' } },
+  { id: 'lantern', name: 'Lantern night', description: 'Paper lanterns rise into a moonlit sky.', palette: { ink: '#0d1230', light: '#fff4e0', accent: '#ffb04a', ball: '#ff5a3c' } },
+  { id: 'rain', name: 'Rainy window', description: 'Drops run down the glass in front of blurred pictures.', palette: { ink: '#0d1820', light: '#f0f7fb', accent: '#8fd0ea', ball: '#ffb454' } },
+  { id: 'lights', name: 'City lights', description: 'Big soft night lights that swell with the music.', palette: { ink: '#120d1f', light: '#fff7ec', accent: '#ffb865', ball: '#ff5c8a' } },
+  { id: 'aurora', name: 'Northern lights', description: 'Ribbons of colour wave across a starry sky.', palette: { ink: '#07142a', light: '#f0fffb', accent: '#5ff0b8', ball: '#a07bff' } },
+  { id: 'film', name: 'Old film', description: 'Sepia pictures with flicker, dust and scratches.', palette: { ink: '#1c130a', light: '#fbf0d9', accent: '#e3b673', ball: '#ff5a3c' } },
   { id: 'blank', name: 'Blank', description: 'A plain colour or gradient with no pictures.', palette: { ink: '#10131f', light: '#ffffff', accent: '#ffd76a', ball: '#ff5a7a' } },
 ] as const satisfies readonly { id: string; name: string; description: string; palette: Palette }[]
 export type TemplateId = typeof templates[number]['id']
@@ -100,7 +110,7 @@ export const lyricFonts = [
   { id: 'serif', name: 'Playfair', css: '"Playfair Display", Georgia, serif' },
   { id: 'poster', name: 'Oswald', css: '"Oswald", "Be Vietnam Pro", sans-serif' },
 ] as const
-/** Particles that lift off words as they are sung (bouncing ball and colour sweep only). */
+/** Particles that lift off words as they are sung, in every lyric animation. */
 export const lyricDusts = [
   { id: 'none', name: 'Off' },
   { id: 'dust', name: 'Star dust' },
@@ -133,6 +143,14 @@ export const barMascots = [
   { id: 'ghost', name: 'Ghost' },
   { id: 'heart', name: 'Heart' },
   { id: 'rocket', name: 'Rocket' },
+  { id: 'note', name: 'Note' },
+  { id: 'guitar', name: 'Guitar' },
+  { id: 'mic', name: 'Mic' },
+  { id: 'piano', name: 'Piano' },
+  { id: 'drum', name: 'Drum' },
+  { id: 'record', name: 'Record' },
+  { id: 'disco', name: 'Disco ball' },
+  { id: 'star', name: 'Star' },
 ] as const
 export type BarMascotId = typeof barMascots[number]['id']
 export const barMascotIds = barMascots.map((item) => item.id) as BarMascotId[]

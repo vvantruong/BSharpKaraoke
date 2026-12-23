@@ -189,6 +189,230 @@
       eyes(g, t, 3.6, -0.6, 2.9, 1.4)
       smile(g, 3.6, 1.2, 1.8)
     },
+
+    note: (g, t, beat) => {
+      const up = hop(t, beat)
+      const swing = Math.sin((t * Math.PI) / beat)
+      g.translate(0, -up * 9)
+      g.rotate(swing * 0.09)
+      const body = g.createLinearGradient(0, -70, 0, 0)
+      body.addColorStop(0, '#b98cff')
+      body.addColorStop(1, '#7a4be0')
+      shape(g, body, () => { g.moveTo(9, -68); g.quadraticCurveTo(15, -56, 30, -50); g.quadraticCurveTo(39, -42, 30, -26); g.quadraticCurveTo(30, -38, 17, -41); g.lineTo(17, -16); g.lineTo(9, -16) })
+      oval(g, -3, -17, 22, 16.5, body, -0.2)
+      oval(g, -13, -27, 5, 2.8, 'rgba(255,255,255,0.55)', -0.5)
+      eyes(g, t, -2, -19, 7.5, 3.2)
+      cheeks(g, -2, -13, 12.5)
+      smile(g, -2, -14.5, 3.6)
+    },
+
+    guitar: (g, t, beat) => {
+      const strum = Math.sin((t * Math.PI) / beat)
+      g.translate(-6, -21 - hop(t, beat) * 3)
+      g.rotate(0.62 + strum * 0.07)
+      g.fillStyle = '#6b3a1e'
+      g.fillRect(-4.5, -52, 9, 40)
+      shape(g, '#4d2713', () => { g.moveTo(-6, -50); g.lineTo(-7.5, -66); g.lineTo(7.5, -66); g.lineTo(6, -50) })
+      for (const side of [-1, 1]) for (const y of [-62, -55]) oval(g, side * 9, y, 2.6, 2, '#f4e3c0')
+      oval(g, 0, -14, 16, 14, '#b8621f')
+      oval(g, 0, 4, 22, 18, '#b8621f')
+      oval(g, 0, -14, 13, 11, '#eea04a')
+      oval(g, 0, 4, 19, 15, '#eea04a')
+      oval(g, 0, -13, 6.4, 6.4, '#5a2d14')
+      g.lineWidth = 0.9
+      for (const x of [-2.4, 0, 2.4]) {
+        const buzz = Math.sin(t * 60 + x) * 0.7 * Math.abs(strum)
+        g.strokeStyle = 'rgba(255,246,224,0.9)'
+        g.beginPath()
+        g.moveTo(x, -60)
+        g.quadraticCurveTo(x + buzz, -30, x, -4)
+        g.stroke()
+      }
+      g.fillStyle = '#5a2d14'
+      g.fillRect(-7, -5, 14, 3)
+      eyes(g, t, 0, 4, 7.5, 3)
+      cheeks(g, 0, 10, 12)
+      smile(g, 0, 8, 3.4)
+    },
+
+    mic: (g, t, beat) => {
+      const sway = Math.sin((t * Math.PI) / beat)
+      g.translate(0, -hop(t, beat) * 5)
+      g.rotate(0.12 + sway * 0.08)
+      const grip = g.createLinearGradient(-11, 0, 11, 0)
+      grip.addColorStop(0, '#5b6078')
+      grip.addColorStop(0.4, '#8b91ad')
+      grip.addColorStop(1, '#3d4157')
+      shape(g, grip, () => { g.moveTo(-11, -32); g.lineTo(11, -32); g.lineTo(6.5, -3); g.quadraticCurveTo(0, 1, -6.5, -3) })
+      oval(g, 0, -21, 2.6, 3.4, '#ff5a72')
+      oval(g, 0, -49, 21, 21, '#cfd5e6')
+      g.save()
+      g.beginPath()
+      g.arc(0, -49, 21, 0, TAU)
+      g.clip()
+      g.strokeStyle = 'rgba(96,104,134,0.5)'
+      g.lineWidth = 1.2
+      for (let i = -6; i <= 6; i += 1) {
+        g.beginPath(); g.moveTo(i * 7 - 22, -71); g.lineTo(i * 7 + 22, -27); g.stroke()
+        g.beginPath(); g.moveTo(i * 7 + 22, -71); g.lineTo(i * 7 - 22, -27); g.stroke()
+      }
+      g.restore()
+      oval(g, 0, -47, 15.5, 12.5, 'rgba(232,236,246,0.95)')
+      g.fillStyle = '#ffc94d'
+      g.fillRect(-14, -34, 28, 5.5)
+      eyes(g, t, 0, -50, 7.5, 3.2)
+      cheeks(g, 0, -44, 11.5)
+      // It sings along.
+      oval(g, 0, -42.5, 3.4, 1.6 + 2.4 * Math.abs(sway), '#8f2c45')
+    },
+
+    piano: (g, t, beat) => {
+      const step = Math.floor(t / (beat / 2))
+      const ease = 1 - ((((t % (beat / 2)) + beat / 2) % (beat / 2)) / (beat / 2))
+      const swing = Math.sin((t * Math.PI) / beat)
+      g.translate(0, -hop(t, beat) * 3)
+      g.rotate(swing * 0.03)
+      for (const x of [-26, 26]) { g.fillStyle = '#7e1f34'; g.fillRect(x - 3.5, -9, 7, 9) }
+      shape(g, '#c93a55', () => { g.moveTo(-32, -60); g.quadraticCurveTo(0, -67, 32, -60); g.lineTo(32, -26); g.lineTo(-32, -26) })
+      shape(g, '#e0566f', () => { g.moveTo(-28, -56); g.quadraticCurveTo(0, -62, 28, -56); g.lineTo(28, -31); g.lineTo(-28, -31) })
+      g.fillStyle = '#9d2941'
+      g.fillRect(-36, -29, 72, 21)
+      const played = [0, 3, 5, 2, 6, 4, 1, 5][((step % 8) + 8) % 8]
+      for (let i = 0; i < 7; i += 1) {
+        const down = i === played ? ease * 3 : 0
+        g.fillStyle = i === played ? '#ffe9a8' : '#ffffff'
+        g.fillRect(-32.5 + i * 9.4, -26 + down, 8.4, 16 - down)
+      }
+      g.fillStyle = '#2a1d24'
+      for (const i of [0, 1, 3, 4, 5]) g.fillRect(-26.6 + i * 9.4, -26, 5.4, 9)
+      eyes(g, t, 0, -46, 9, 3.4)
+      cheeks(g, 0, -40, 15)
+      smile(g, 0, -41, 4)
+    },
+
+    drum: (g, t, beat) => {
+      const phase = (((t % beat) + beat) % beat) / beat
+      const hit = Math.exp(-phase * 6)
+      const side = Math.floor(t / beat) % 2 ? 1 : -1
+      g.scale(1 + hit * 0.05, 1 - hit * 0.06)
+      const shell = g.createLinearGradient(-28, 0, 28, 0)
+      shell.addColorStop(0, '#1f8fcf')
+      shell.addColorStop(0.45, '#4dbcf2')
+      shell.addColorStop(1, '#1774ad')
+      shape(g, shell, () => { g.moveTo(-28, -43); g.lineTo(-28, -8); g.bezierCurveTo(-28, 3, 28, 3, 28, -8); g.lineTo(28, -43) })
+      g.strokeStyle = '#ffc94d'
+      g.lineWidth = 4
+      g.beginPath(); g.moveTo(-28, -8); g.bezierCurveTo(-28, 3, 28, 3, 28, -8); g.stroke()
+      oval(g, 0, -43, 30, 9.5, '#ffc94d')
+      oval(g, 0, -44, 26.5, 7.5, '#fff8ea')
+      eyes(g, t, 0, -25, 9, 3.4)
+      cheeks(g, 0, -18, 15)
+      smile(g, 0, -19.5, 4)
+      for (const s of [-1, 1]) {
+        const lift = s === side ? 1 - hit : 0.55 + 0.45 * Math.sin(phase * Math.PI)
+        g.save()
+        g.translate(s * 35, -47)
+        g.rotate(s * (-1.55 + lift * 1.25))
+        g.strokeStyle = '#e9b878'
+        g.lineWidth = 4
+        g.lineCap = 'round'
+        g.beginPath(); g.moveTo(0, 4); g.lineTo(0, -21); g.stroke()
+        oval(g, 0, -22, 4, 4.6, '#fff0d6')
+        g.restore()
+      }
+    },
+
+    record: (g, t, beat) => {
+      g.translate(0, -32 - hop(t, beat) * 4)
+      oval(g, 0, 0, 31, 31, '#17141d')
+      g.save()
+      g.rotate((t * TAU) / (beat * 4))
+      g.lineWidth = 1
+      g.strokeStyle = 'rgba(255,255,255,0.13)'
+      for (const r of [20, 23.5, 27]) { g.beginPath(); g.arc(0, 0, r, 0, TAU); g.stroke() }
+      for (const turn of [0, Math.PI]) {
+        shape(g, 'rgba(255,255,255,0.2)', () => { g.moveTo(0, 0); g.arc(0, 0, 30, turn, turn + 0.5) })
+        oval(g, Math.cos(turn + 1.6) * 24, Math.sin(turn + 1.6) * 24, 1.8, 1.8, '#ffc94d')
+      }
+      g.restore()
+      g.strokeStyle = 'rgba(255,255,255,0.35)'
+      g.lineWidth = 1.5
+      g.beginPath(); g.arc(0, 0, 30.5, 0, TAU); g.stroke()
+      oval(g, 0, 0, 16.5, 16.5, '#ff8a3c')
+      oval(g, 0, 0, 14, 14, '#ffad5c')
+      eyes(g, t, 0, -2.5, 6, 2.7)
+      cheeks(g, 0, 3, 9.5)
+      smile(g, 0, 1.5, 3.2)
+    },
+
+    disco: (g, t, beat) => {
+      const turn = t / (beat * 4)
+      g.translate(0, -33 - hop(t, beat) * 4)
+      g.fillStyle = '#8b91ad'
+      g.fillRect(-4, -34, 8, 7)
+      const ball = g.createRadialGradient(-9, -11, 3, 0, 0, 30)
+      ball.addColorStop(0, '#f4f2ff')
+      ball.addColorStop(0.55, '#b7b3dc')
+      ball.addColorStop(1, '#6d6699')
+      oval(g, 0, 0, 29, 29, ball)
+      g.save()
+      g.beginPath()
+      g.arc(0, 0, 29, 0, TAU)
+      g.clip()
+      const tints = ['255,120,190', '110,220,255', '255,226,120', '170,140,255']
+      for (let row = -3; row <= 3; row += 1) {
+        const y0 = 29 * Math.sin(((row - 0.5) * Math.PI) / 7)
+        const y1 = 29 * Math.sin(((row + 0.5) * Math.PI) / 7)
+        const wide = 29 * Math.cos((row * Math.PI) / 7)
+        for (let i = 0; i < 14; i += 1) {
+          // Tiles travel round the front of the ball and out of sight behind it.
+          const a = (((i / 14 + turn) % 1) + 1) % 1
+          if (a > 0.5) continue
+          const x0 = -wide * Math.cos(a * TAU)
+          const x1 = -wide * Math.cos(Math.min(0.5, a + 1 / 14) * TAU)
+          const lit = 0.5 + 0.5 * Math.sin(t * 5 + i * 2.4 + row * 1.7)
+          g.fillStyle = `rgba(${tints[(i + row + 8) % 4]},${0.15 + lit * 0.6})`
+          g.fillRect(x0 + 0.7, y0 + 0.7, Math.max(0, x1 - x0 - 1.4), y1 - y0 - 1.4)
+        }
+      }
+      g.restore()
+      oval(g, 0, 3, 17, 12.5, 'rgba(240,238,255,0.94)')
+      eyes(g, t, 0, 0.5, 7.5, 3.2)
+      cheeks(g, 0, 7, 12)
+      smile(g, 0, 5, 3.8)
+      for (const [x, y, d] of [[-25, -22, 0], [27, -14, 1.3], [22, 22, 2.6]]) {
+        const r = 6 * Math.max(0, Math.sin(t * 4 + d))
+        shape(g, '#ffffff', () => { for (let i = 0; i < 8; i += 1) { const q = (i * Math.PI) / 4; const k = i % 2 ? r * 0.25 : r; g.lineTo(x + Math.cos(q) * k, y + Math.sin(q) * k) } })
+      }
+    },
+
+    star: (g, t, beat) => {
+      const up = hop(t, beat)
+      g.translate(0, -31 - up * 9)
+      g.rotate(Math.sin((t * Math.PI) / beat) * 0.12)
+      const gold = g.createLinearGradient(0, -34, 0, 28)
+      gold.addColorStop(0, '#ffe98a')
+      gold.addColorStop(1, '#ffb01f')
+      const points = Array.from({ length: 10 }, (_, i) => {
+        const q = -Math.PI / 2 + (i * Math.PI) / 5
+        const r = i % 2 ? 18.5 : 33
+        return [Math.cos(q) * r, Math.sin(q) * r]
+      })
+      const trace = () => points.forEach(([x, y]) => g.lineTo(x, y))
+      shape(g, gold, trace)
+      // Rounds the tips.
+      g.strokeStyle = gold
+      g.lineWidth = 7
+      g.lineJoin = 'round'
+      g.beginPath()
+      trace()
+      g.closePath()
+      g.stroke()
+      oval(g, -8, -16, 5, 2.6, 'rgba(255,255,255,0.7)', -0.9)
+      eyes(g, t, 0, -2, 8, 3.4)
+      cheeks(g, 0, 5, 13)
+      smile(g, 0, 3, 4)
+    },
   }
 
   window.KaraokeMascots = {

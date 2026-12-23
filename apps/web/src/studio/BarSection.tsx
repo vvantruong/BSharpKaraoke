@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react'
 import { barMascots, lyricFonts, type BarMascotId, type BarSettings, type ProjectDoc } from '@bsharp/shared'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { Section, Segments, Swatch } from './parts'
+import { Fold, Segments, Swatch } from './parts'
 import type { Transport } from './transport'
 import type { Studio } from './useStudio'
 
@@ -55,7 +55,7 @@ export const BarSection = ({ studio, transport }: { studio: Studio; transport: T
   const moment = barMoment(doc)
   const custom = bar.fill || bar.badge || bar.text
   return (
-    <Section title="Progress bar" aside={moment !== null ? <Button variant="ghost" size="sm" onClick={() => transport.seek(moment)}>Show it</Button> : null}>
+    <Fold title="Progress bar" now={barMascots.find((item) => item.id === bar.mascot)?.name} aside={moment !== null ? <Button variant="ghost" size="sm" onClick={() => transport.seek(moment)}>Show it</Button> : null}>
       <p className="mb-3 text-[13px] text-mute">{moment === null ? `It appears in the intro and in breaks of ${LONG_BREAK} seconds or more. This song has none that long yet.` : `It fills up during the intro and any break of ${LONG_BREAK} seconds or more.`}</p>
       <div role="group" aria-label="Who rides the bar" className="grid grid-cols-4 gap-1.5">
         {barMascots.map((item) => (
@@ -75,6 +75,6 @@ export const BarSection = ({ studio, transport }: { studio: Studio; transport: T
           {custom ? <Button variant="ghost" size="sm" onClick={() => studio.change({ bar: { ...bar, fill: '', badge: '', text: '' } })}>Reset</Button> : null}
         </div>
       </div>
-    </Section>
+    </Fold>
   )
 }

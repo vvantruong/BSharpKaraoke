@@ -1303,42 +1303,7 @@
         }
         ctx.restore()
 
-        if (f > 0 && !reduced && dust) {
-          const n = Math.max(2, Math.round((Math.min(16, 6 + 2 * glyphs(wd.w).length) + (L.chorus ? 3 : 0)) * dust.share))
-          const life = 1.7
-          const dur = Math.max(0.12, wd.fe - wipeStart(L, i))
-          ctx.save()
-          if (dust.glow) ctx.globalCompositeOperation = 'lighter'
-          for (let k = 0; k < n; k++) {
-            const h = rnd(wd.fs * 13.7 + k * 3.1)
-            const h2 = rnd(wd.fs * 5.3 + k * 7.7)
-            const h3 = rnd(wd.fs * 2.1 + k * 1.3)
-            const u = (k + 0.35 * h) / n
-            if (u > f) continue
-            const te = wipeStart(L, i) + dur * u
-            const age = (t - te) / (life * (0.75 + 0.5 * h2))
-            if (age <= 0 || age >= 1) continue
-            const rise = (L.slot ? 16 + 18 * h : 70 + 55 * h) * (dust.lift || 1)
-            const mx = wd._x + wd._w * u + Math.sin(age * 4.2 + k) * (5 + 7 * h2) * (dust.sway || 1)
-            const climb = dust.fall ? 1 - age * 0.9 : easeOut(Math.min(1, age))
-            const my = y - px * 0.92 - climb * rise
-            const al = vis * Math.sin(Math.PI * Math.min(1, age * 1.5)) * (1 - age) * (0.4 + 0.5 * h2)
-            const r = 1.1 + 2.6 * h
-            const shade = dustInk(h3)
-            if (dust.glow) {
-              ctx.globalAlpha = al * 0.35
-              ctx.fillStyle = shade
-              ctx.beginPath()
-              ctx.arc(mx, my, r * 2.4, 0, Math.PI * 2)
-              ctx.fill()
-            }
-            const flicker = dust.twinkle ? 0.65 + 0.35 * Math.sin(t * 11 + k * 2.3) : 1
-            const turn = (dust.spin || 0) * (t + k) + (dust.tilt || 0) * Math.sin(t * 2 + k)
-            // Shapes need more body than specks of dust to read.
-            stamp(ctx, mx, my, dust === DUSTS.dust ? r : (0.75 + 0.9 * h) * 3.2 * dust.size, shade, (dust.glow ? al : Math.min(1, al * 1.5)) * flicker, turn)
-          }
-          ctx.restore()
-        }
+        drawTrail(ctx, { text: wd.w, seed: wd.fs, x: wd._x, y, w: wd._w, px, from: wipeStart(L, i), to: wd.fe, done: f, vis, low: !!L.slot, chorus: L.chorus }, t)
       })
 
       if (L.burst && t > L.e && t < L.e + 1.8 && !reduced) {
@@ -1399,6 +1364,46 @@
       ctx.strokeStyle = shade
       ctx.lineCap = 'round'
       dust.draw(ctx, r)
+      ctx.restore()
+    }
+
+    /* The particles that lift off one word as it is sung. done is how much of it is sung, vis how visible its line is.
+       film-runtime.js calls this for the animations it draws itself. */
+    const drawTrail = (ctx, { text, seed, x, y, w, px, from, to, done, vis, low, chorus }, t) => {
+      if (done <= 0 || vis <= 0 || reduced || !dust) return
+      const n = Math.max(2, Math.round((Math.min(16, 6 + 2 * glyphs(text).length) + (chorus ? 3 : 0)) * dust.share))
+      const life = 1.7
+      const dur = Math.max(0.12, to - from)
+      ctx.save()
+      if (dust.glow) ctx.globalCompositeOperation = 'lighter'
+      for (let k = 0; k < n; k++) {
+        const h = rnd(seed * 13.7 + k * 3.1)
+        const h2 = rnd(seed * 5.3 + k * 7.7)
+        const h3 = rnd(seed * 2.1 + k * 1.3)
+        const u = (k + 0.35 * h) / n
+        if (u > done) continue
+        const te = from + dur * u
+        const age = (t - te) / (life * (0.75 + 0.5 * h2))
+        if (age <= 0 || age >= 1) continue
+        const rise = (low ? 16 + 18 * h : 70 + 55 * h) * (dust.lift || 1)
+        const mx = x + w * u + Math.sin(age * 4.2 + k) * (5 + 7 * h2) * (dust.sway || 1)
+        const climb = dust.fall ? 1 - age * 0.9 : easeOut(Math.min(1, age))
+        const my = y - px * 0.92 - climb * rise
+        const al = vis * Math.sin(Math.PI * Math.min(1, age * 1.5)) * (1 - age) * (0.4 + 0.5 * h2)
+        const r = 1.1 + 2.6 * h
+        const shade = dustInk(h3)
+        if (dust.glow) {
+          ctx.globalAlpha = al * 0.35
+          ctx.fillStyle = shade
+          ctx.beginPath()
+          ctx.arc(mx, my, r * 2.4, 0, Math.PI * 2)
+          ctx.fill()
+        }
+        const flicker = dust.twinkle ? 0.65 + 0.35 * Math.sin(t * 11 + k * 2.3) : 1
+        const turn = (dust.spin || 0) * (t + k) + (dust.tilt || 0) * Math.sin(t * 2 + k)
+        // Shapes need more body than specks of dust to read.
+        stamp(ctx, mx, my, dust === DUSTS.dust ? r : (0.75 + 0.9 * h) * 3.2 * dust.size, shade, (dust.glow ? al : Math.min(1, al * 1.5)) * flicker, turn)
+      }
       ctx.restore()
     }
 
@@ -1687,6 +1692,7 @@
       debug,
       bands,
       // For films that draw their own lyrics and only want the progress bar.
+      drawTrail,
       drawBreaks: (ctx, t) => instrumental.forEach((I) => drawMeter(ctx, I, t)),
       lines,
       instrumental,

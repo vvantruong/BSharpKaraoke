@@ -3,7 +3,7 @@ import { watermarkCorners, type BarSettings, type ProjectDoc, type Watermark, ty
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
-import { Section, Segments, Slider } from './parts'
+import { Fold, Segments, Slider } from './parts'
 import type { Transport } from './transport'
 import type { Studio } from './useStudio'
 
@@ -13,7 +13,7 @@ export const TitleSection = ({ studio, transport }: { studio: Studio; transport:
   // The vinyl look prints the title beside the record for the whole song.
   const vinyl = doc.templateId === 'vinyl'
   return (
-    <Section title="Title card" aside={card ? <Button variant="ghost" size="sm" onClick={() => transport.seek(card.from + Math.min(1.2, (card.to - card.from) / 2))}>Show it</Button> : null}>
+    <Fold title="Title card" now={doc.subtitle || doc.credits || (card || vinyl ? '' : 'None')} aside={card ? <Button variant="ghost" size="sm" onClick={() => transport.seek(card.from + Math.min(1.2, (card.to - card.from) / 2))}>Show it</Button> : null}>
       <label className="mb-3 grid grid-cols-[6.5rem_1fr] items-center gap-2 text-[13px]">
         <span className="text-mute">Subtitle</span>
         <Input className="h-8" aria-label="Subtitle" maxLength={80} value={doc.subtitle || ''} placeholder="Original key" onChange={(event) => studio.change({ subtitle: event.target.value }, 'subtitle')} />
@@ -23,7 +23,7 @@ export const TitleSection = ({ studio, transport }: { studio: Studio; transport:
         <Input className="h-8" aria-label="Credits line" maxLength={200} value={doc.credits || ''} placeholder="Words and music by" onChange={(event) => studio.change({ credits: event.target.value }, 'credits')} />
       </label>
       <p className="mt-2 text-[13px] text-mute">{card || vinyl ? 'Shown under the title and artist. Each version has its own subtitle.' : 'This song has no title card, so these will not show.'}</p>
-    </Section>
+    </Fold>
   )
 }
 
@@ -51,7 +51,7 @@ export const BrandSection = ({ studio }: { studio: Studio }) => {
   }
   const on = mark.corner !== 'none'
   return (
-    <Section title="Brand">
+    <Fold title="Brand" now={doc.brand || (logo ? 'Logo' : 'None')}>
       <p className="mb-3 text-[13px] text-mute">Your name and logo, used on the progress bar and the watermark.</p>
       <div className="space-y-3">
         <label className="grid grid-cols-[6.5rem_1fr] items-center gap-2 text-[13px]">
@@ -86,6 +86,6 @@ export const BrandSection = ({ studio }: { studio: Studio }) => {
         {on && !logo && !doc.brand ? <p className="text-[13px] text-lyric">Add a name or a logo for the watermark to show.</p> : null}
         {mark.corner.startsWith('bottom') ? <p className="text-[13px] text-mute">Long lyric lines can reach the bottom corners. The top corners stay clear of them.</p> : null}
       </div>
-    </Section>
+    </Fold>
   )
 }
