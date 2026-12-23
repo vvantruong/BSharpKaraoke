@@ -66,6 +66,10 @@ export const projects = pgTable('projects', {
   version: integer('version').notNull().default(0),
   doc: jsonb('doc'),
   filmJs: text('film_js').notNull().default(''),
+  /** Goes up on every save, so an edit made from an old copy can be refused. */
+  revision: integer('revision').notNull().default(0),
+  /** This project's subfolder of the media folder. */
+  mediaFolder: text('media_folder'),
   status: text('status').notNull().default('draft'),
   durationMs: integer('duration_ms').notNull().default(0),
   fps: integer('fps').notNull().default(24),
@@ -104,6 +108,19 @@ export const projectVersions = pgTable('project_versions', {
   uniqueIndex('project_versions_project_version_idx').on(t.projectId, t.version),
 ])
 
+/** Other keys of a song. projectVersions above holds AI films, not these. */
+export const songVersions = pgTable('song_versions', {
+  id: text('id').primaryKey(),
+  projectId: text('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+  subtitle: text('subtitle').notNull(),
+  audioAsset: text('audio_asset').references(() => assets.id, { onDelete: 'set null' }),
+  vocalAsset: text('vocal_asset').references(() => assets.id, { onDelete: 'set null' }),
+  /** The master's audio when this version's audio was added. */
+  madeFor: text('made_for').notNull().default(''),
+  lateBy: real('late_by').notNull().default(0),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('song_versions_project_id_idx').on(t.projectId)])
+
 export const lyricDocs = pgTable('lyric_docs', {
   id: text('id').primaryKey(),
   projectId: text('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
@@ -124,6 +141,9 @@ export const jobs = pgTable('jobs', {
   resultPath: text('result_path'),
   creditsUsed: integer('credits_used').notNull().default(0),
   costTicks: bigint('cost_ticks', { mode: 'number' }).notNull().default(0),
+  params: jsonb('params'),
+  /** Started by an agent. The studio's own jobs go first. */
+  agent: boolean('agent').notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
@@ -151,4 +171,14 @@ export const creditLedger = pgTable('credit_ledger', {
   index('credit_ledger_user_created_idx').on(t.userId, t.createdAt),
 ])
 
-export const schema = { user, session, account, verification, projects, assets, projectVersions, lyricDocs, jobs, creditLedger }
+/* Keys that let an agent work on one person's songs. Only a hash is kept. */
+export const agentKeys = pgTable('agent_keys', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  hash: text('hash').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+}, (t) => [uniqueIndex('agent_keys_hash_idx').on(t.hash), index('agent_keys_user_id_idx').on(t.userId)])
+
+export const schema = { user, session, account, verification, projects, assets, projectVersions, songVersions, lyricDocs, jobs, creditLedger, agentKeys }

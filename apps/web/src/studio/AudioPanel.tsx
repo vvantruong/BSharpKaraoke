@@ -5,7 +5,7 @@ import { clock } from '@/lib/api'
 import { DropZone, JobStrip, Section } from './parts'
 import type { Role, Studio } from './useStudio'
 
-const AUDIO = 'audio/*,.mp3,.wav,.m4a,.flac,.aac,.ogg'
+export const AUDIO = 'audio/*,.mp3,.wav,.m4a,.flac,.aac,.ogg'
 
 export const AudioPanel = ({ studio, onNext }: { studio: Studio; onNext: () => void }) => {
   const doc = studio.doc as ProjectDoc

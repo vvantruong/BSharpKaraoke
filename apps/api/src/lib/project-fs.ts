@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import type { ProjectDoc } from '@bsharp/shared'
 import { defaultEqualizer, defaultPalette } from '@bsharp/shared'
 import { db } from '../db/client.js'
@@ -39,6 +39,8 @@ export const blankDoc = (title: string, artist: string, language: string): Proje
   lyricStyle: 'bounce-ball',
   lyricFont: 'sans',
   lyricScale: 1,
+  lyricDust: 'dust',
+  leadIn: 'bar',
   equalizer: defaultEqualizer,
   filmSource: 'studio',
   instructions: '',
@@ -80,9 +82,14 @@ export const readProjectDoc = async (userId: string, projectId: string): Promise
   }
 }
 
-export const writeProjectDoc = async (userId: string, projectId: string, doc: ProjectDoc) => {
+export class RevisionConflict extends Error {
+  constructor() { super('This song changed since you last read it. Read it again, then redo your edit on the current version.') }
+}
+
+/* Pass the revision the edit was based on to refuse it when someone else saved in between. */
+export const writeProjectDoc = async (userId: string, projectId: string, doc: ProjectDoc, expected?: number) => {
   await ensureProjectDir(userId, projectId)
-  await db.update(projects).set({
+  const saved = await db.update(projects).set({
     title: doc.title,
     artist: doc.artist,
     language: doc.language,
@@ -96,8 +103,10 @@ export const writeProjectDoc = async (userId: string, projectId: string, doc: Pr
     width: doc.width || 1920,
     height: doc.height || 1080,
     doc,
+    revision: sql`${projects.revision} + 1`,
     updatedAt: new Date(),
-  }).where(eq(projects.id, projectId))
+  }).where(and(eq(projects.id, projectId), expected === undefined ? undefined : eq(projects.revision, expected))).returning({ id: projects.id })
+  if (!saved.length && expected !== undefined) throw new RevisionConflict()
   const [lyrics] = await db.select().from(lyricDocs).where(eq(lyricDocs.projectId, projectId)).limit(1)
   if (lyrics) {
     await db.update(lyricDocs).set({
@@ -114,6 +123,24 @@ export const writeProjectDoc = async (userId: string, projectId: string, doc: Pr
     lines: doc.lyrics,
   })
 }
+
+/* Read, change and save in one step. Without an expected revision it retries on top of whoever saved first. */
+export const editProjectDoc = async (userId: string, projectId: string, edit: (doc: ProjectDoc) => void | Promise<void>, expected?: number) => {
+  for (let tries = 0; ; tries += 1) {
+    const { revision } = await loadProjectRow(projectId)
+    if (expected !== undefined && revision !== expected) throw new RevisionConflict()
+    const doc = await readProjectDoc(userId, projectId)
+    await edit(doc)
+    try {
+      await writeProjectDoc(userId, projectId, doc, revision)
+      return doc
+    } catch (error) {
+      if (!(error instanceof RevisionConflict) || expected !== undefined || tries > 4) throw error
+    }
+  }
+}
+
+export const readRevision = async (projectId: string) => (await loadProjectRow(projectId)).revision
 
 export const readFilmJs = async (userId: string, projectId: string) => {
   const row = await loadProjectRow(projectId)

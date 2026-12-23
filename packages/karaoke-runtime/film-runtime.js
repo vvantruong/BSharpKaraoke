@@ -356,6 +356,9 @@
       fitText(g, project.title || 'Karaoke', 1010, 340, 800, 92, font)
       g.fillStyle = palette.accent
       fitText(g, project.artist || '', 1012, 412, 800, 44, font)
+      g.fillStyle = alpha(palette.light, 0.8)
+      fitText(g, project.subtitle || '', 1012, 512, 800, 36, font)
+      fitText(g, project.credits || '', 1012, project.subtitle ? 562 : 512, 800, 32, font)
       g.fillStyle = alpha(palette.accent, 0.5 + bass * 0.5)
       g.fillRect(1012, 452, 120 + bass * 260, 6)
     },
@@ -445,9 +448,29 @@
       g.fillStyle = alpha(palette.ink, 0.42)
       g.fillRect(0, 0, W, H)
     },
+
+    blank(g, t, { W, H, project }) {
+      const { kind = 'linear', colors = ['#2b1b5e', '#c2487e'], angle = 90, drift = false } = project.backdrop || {}
+      let fill = colors[0]
+      if (kind !== 'solid' && colors.length > 1) {
+        const turn = ((angle + (drift ? t * 6 : 0)) * Math.PI) / 180
+        const [dx, dy] = [Math.cos(turn), Math.sin(turn)]
+        if (kind === 'linear') {
+          // Long enough that the end colours always reach the corners.
+          const reach = (Math.abs(dx) * W + Math.abs(dy) * H) / 2
+          fill = g.createLinearGradient(W / 2 - dx * reach, H / 2 - dy * reach, W / 2 + dx * reach, H / 2 + dy * reach)
+        } else {
+          const [x, y] = drift ? [W / 2 + dx * W * 0.14, H / 2 + dy * H * 0.14] : [W / 2, H / 2]
+          fill = g.createRadialGradient(x, y, 0, x, y, Math.hypot(W, H) * (drift ? 0.6 : 0.5))
+        }
+        colors.forEach((color, i) => fill.addColorStop(i / (colors.length - 1), color))
+      }
+      g.fillStyle = fill
+      g.fillRect(0, 0, W, H)
+    },
   }
 
-  const fitText = (g, text, x, y, max, px, font) => {
+  const fitText = (g, text, x, y, max, px, font, outline) => {
     let size = px
     g.font = `${font.weight} ${size}px ${font.css}`
     const wide = g.measureText(text).width
@@ -455,26 +478,76 @@
       size *= max / wide
       g.font = `${font.weight} ${size}px ${font.css}`
     }
+    if (outline) {
+      g.lineJoin = 'round'
+      g.lineWidth = size * 0.11
+      g.strokeStyle = outline
+      g.strokeText(text, x, y)
+    }
     g.fillText(text, x, y)
+  }
+
+  /* The brand in a corner, over everything, for the whole song. */
+  const drawWatermark = (g, t, { project, palette, font, W, H }, logo) => {
+    const mark = project.watermark
+    if (!mark || mark.corner === 'none') return
+    const picture = logo?.naturalWidth && (mark.show !== 'name' || !project.brand) ? logo : null
+    // With no logo to show, the name stands in for it.
+    const name = mark.show !== 'logo' || !picture ? project.brand || '' : ''
+    if (!picture && !name) return
+    const size = 34 * mark.size
+    const fit = picture ? Math.min((72 * mark.size) / picture.naturalHeight, (360 * mark.size) / picture.naturalWidth) : 0
+    const pw = picture ? picture.naturalWidth * fit : 0
+    const ph = picture ? picture.naturalHeight * fit : 0
+    const gap = picture && name ? size * 0.45 : 0
+    g.save()
+    g.globalAlpha = mark.opacity * smooth(0, 0.6, t)
+    g.font = `${font.weight} ${size}px ${font.css}`
+    const wide = pw + gap + (name ? g.measureText(name).width : 0)
+    const tall = Math.max(ph, name ? size : 0)
+    const x = mark.corner.endsWith('left') ? 48 : W - 48 - wide
+    const y = mark.corner.startsWith('top') ? 40 + tall / 2 : H - 32 - tall / 2
+    if (picture) g.drawImage(picture, x, y - ph / 2, pw, ph)
+    if (name) {
+      g.textAlign = 'left'
+      g.textBaseline = 'alphabetic'
+      g.lineJoin = 'round'
+      g.lineWidth = size * 0.14
+      g.strokeStyle = palette.ink
+      g.strokeText(name, x + pw + gap, y + size * 0.34)
+      g.fillStyle = palette.light
+      g.fillText(name, x + pw + gap, y + size * 0.34)
+    }
+    g.restore()
   }
 
   const drawTitle = (g, t, env) => {
     const { scene, project, palette, font, W } = env
     const { shot } = scene
     if (!shot || shot.kind !== 'title' || env.look === 'vinyl') return
-    const show = smooth(shot.from + 0.1, shot.from + 0.9, t) * (1 - smooth(shot.to - 0.7, shot.to - 0.05, t))
+    const centred = project.lyricStyle === 'word-pop' || project.lyricStyle === 'scroll'
+    const first = centred && !shot.from && project.lyrics?.length ? Math.min(...project.lyrics.map((line) => line.w[0]?.fs ?? Infinity)) : Infinity
+    const to = Math.min(shot.to, first === Infinity ? shot.to : firstShow(project, first) + 0.2)
+    const show = smooth(shot.from + 0.1, shot.from + 0.9, t) * (1 - smooth(to - 0.7, to - 0.05, t))
     if (show <= 0) return
     g.save()
     g.globalAlpha = show
-    g.fillStyle = alpha(palette.ink, 0.45)
-    g.fillRect(0, 0, W, env.H)
-    g.translate(0, (1 - smooth(shot.from, shot.from + 1.2, t)) * 24)
+    const outline = env.look === 'blank' ? alpha(palette.ink, 0.85) : ''
+    if (!outline) {
+      g.fillStyle = alpha(palette.ink, 0.45)
+      g.fillRect(0, 0, W, env.H)
+    }
+    g.translate(0, (1 - smooth(shot.from, shot.from + 1.2, t)) * 24 - (project.subtitle ? 56 : 0))
     g.textAlign = 'center'
     g.textBaseline = 'alphabetic'
     g.fillStyle = palette.light
-    fitText(g, project.title || 'Karaoke', W / 2, 500, 1600, 138, font)
+    fitText(g, project.title || 'Karaoke', W / 2, 500, 1600, 138, font, outline)
     g.fillStyle = palette.accent
-    fitText(g, project.artist || '', W / 2, 590, 1400, 56, font)
+    fitText(g, project.artist || '', W / 2, 590, 1400, 56, font, outline)
+    g.fillStyle = palette.light
+    const below = project.artist ? 662 : 590
+    if (project.subtitle) fitText(g, project.subtitle, W / 2, below, 1400, 44, font, outline)
+    fitText(g, project.credits || '', W / 2, project.subtitle ? below + 62 : below - 6, 1400, 36, font, outline)
     g.restore()
   }
 
@@ -489,14 +562,45 @@
     .filter((line) => line.w.length)
     .sort((a, b) => a.w[0].fs - b.w[0].fs)
 
-  const titleEnd = (project) => {
-    const first = project.shots?.[0]
-    return first?.kind === 'title' ? first.to : 0.4
+  /* When words are on screen. Singers read ahead, so a line shows as soon as there is room for it.
+     Only a long break clears the screen: the progress bar runs, then the next lines return early.
+     The studio's BarSection.tsx uses the same two numbers. */
+  const LONG_BREAK = 7
+  const aheadOf = (project) => Math.max(4, 4 * (project.beat || 0.5) + 0.6)
+
+  /* Word pop and the scrolling verse use the middle of the frame, so there the title makes way for the first line. */
+  const firstShow = (project, on) => {
+    const centred = project.lyricStyle === 'word-pop' || project.lyricStyle === 'scroll'
+    return Math.max(on - aheadOf(project), centred && project.shots?.[0]?.kind === 'title' ? Math.min(2.4, on - 1.5) : 0, 0)
+  }
+
+  /* Marks the lines that open a section, which is the first line and any line after a long break. */
+  const markSections = (lines) => {
+    let sung = 0
+    lines.forEach((line, i) => {
+      const on = line.w[0].fs
+      line.gap = on - sung
+      line.long = !line.cont && line.gap >= LONG_BREAK
+      line.opens = !i || line.long
+      sung = Math.max(sung, line.w[line.w.length - 1].fe)
+    })
+    return lines
   }
 
   /* Two-row engine: bouncing ball and colour sweep. */
-  const singAlong = (g, project, font, scale, underlay, ball) => {
+  /* show: when a line moves up to be sung. move: how long that takes. It always arrives before the next one sets off. */
+  const planTurns = (lines, first, ahead) => {
+    lines.forEach((line, i) => {
+      const prev = lines[i - 1]
+      line.show = !i ? first() : line.opens ? line.on - ahead : Math.max(prev.show + 0.1, Math.min(line.on - 0.15, prev.end + 0.12))
+    })
+    lines.forEach((line, i) => { line.move = Math.min(0.6, (lines[i + 1]?.show ?? Infinity) - line.show) })
+  }
+
+  const singAlong = (g, project, font, scale, underlay, ball, media) => {
     const palette = project.palette
+    const bar = project.bar || {}
+    const fill = bar.fill || palette.accent
     const lines = cleanLines(project)
     // One size for the whole song: a little smaller when that keeps lines whole.
     const full = 104 * scale
@@ -505,25 +609,52 @@
     const px = Math.round(full * clamp(1660 / widest, 0.74, 1))
     const face = { font: font.css, px, weight: font.weight }
     const rows = window.SingAlong.splitLines(lines, window.SingAlong.planSplits(g, lines, face))
-    // A split line reads top to bottom whenever the line before it has had time to clear.
+    // Two rows scroll up: the top one is sung, the lower one already holds what comes next.
+    markSections(rows)
+    rows.forEach((row) => { row.on = row.w[0].fs; row.end = row.w[row.w.length - 1].fe })
+    planTurns(rows, () => Math.max(0, rows[0].on - aheadOf(project)), aheadOf(project))
     rows.forEach((row, i) => {
       const prev = rows[i - 1]
-      if (row.cont || !rows[i + 1]?.cont || (prev && row.w[0].fs - prev.w[prev.w.length - 1].fe < 1.1)) return
+      const next = rows[i + 1]
+      const follows = next && !next.opens
       row.slot = 0
+      row.cd = row.long
+      // The second row of a section arrives with the first. Every later one arrives as the row above it climbs.
+      row.a = row.opens ? row.show : prev.show
+      row.c = follows ? next.show : row.end + 0.5
+      row.flow = {
+        enter: row.opens || prev.opens ? 0.35 : prev.move,
+        turn: row.opens ? null : row.show,
+        move: row.move,
+        leave: follows ? next.show : null,
+        leaveFor: follows ? next.move : 0,
+      }
     })
     return window.SingAlong.create({
       beat: project.beat || 0.5,
       fps: project.fps || 24,
       font: font.css,
       lines: rows,
-      brand: project.brand ?? 'B# Production',
-      intro: { from: titleEnd(project) },
-      autoBreaks: true,
+      brand: bar.hideBrand ? '' : project.brand ?? 'B# Production',
+      bar: {
+        mascot: bar.mascot,
+        font: bar.font === 'song' ? `${font.weight} 34px ${font.css}` : '',
+        logo: () => (bar.hideBrand ? null : media.get(bar.logo)),
+      },
+      intro: rows[0]?.long ? { from: 0.6 } : null,
+      autoBreaks: { min: 1.5 },
       ball: ball ? undefined : false,
+      scrim: project.templateId === 'blank' ? false : undefined,
+      dust: project.lyricDust || 'dust',
+      lead: project.leadIn || 'bar',
       underlay,
       K: { px, weight: font.weight },
       colors: {
         ...window.SingAlong.palette({ ink: palette.ink, light: palette.light, accent: palette.accent }),
+        ...(bar.fill ? { meter: [mix(fill, palette.ink, 0.45), fill], meterGlow: alpha(fill, 0.8) } : {}),
+        ...(bar.badge ? { pill: bar.badge } : {}),
+        pillText: bar.text || fill,
+        lead: palette.accent,
         ball: palette.ball,
         ballGlow: alpha(palette.ball, 0.85),
         ballEdge: 'rgba(0,0,0,0.55)',
@@ -532,14 +663,12 @@
   }
 
   /* One-line-at-a-time engines: now and next, word pop, scrolling verse. */
-  const focusLyrics = (g, project, font, scale, underlay, style) => {
+  const focusLyrics = (g, project, font, scale, underlay, style, breaks) => {
     const { palette, width: W = 1920, height: H = 1080 } = project
+    const lead = project.leadIn || 'bar'
     const lines = cleanLines(project).map((line) => ({ ...line, a: line.w[0].fs, e: line.w[line.w.length - 1].fe }))
-    lines.forEach((line, i) => {
-      const prev = lines[i - 1]
-      line.show = prev ? Math.max(Math.min(line.a - 0.15, prev.e + 0.12), line.a - 3) : Math.max(0, line.a - 3)
-      line.gap = line.a - (prev ? prev.e : 0)
-    })
+    markSections(lines).forEach((line) => { line.on = line.a; line.end = line.e })
+    planTurns(lines, () => firstShow(project, lines[0].a), aheadOf(project))
     const cache = new Map()
 
     const layout = (line, px, max, rows = 1) => {
@@ -584,10 +713,32 @@
     }
 
     const drawLine = (line, x, y, px, t, opts = {}) => {
-      const { opacity = 1, rows = 1, pop = false, idle = 1 } = opts
+      const { opacity = 1, rows = 1, pop = false, idle = 1, from = 0, grow = 1, shrink = 0 } = opts
       if (opacity < 0.01) return
       const lay = layout(line, px, W - 180, rows)
+      g.save()
+      if ((from || shrink) && grow < 1) {
+        // Scale the finished lettering, so it grows evenly instead of being set again at every size.
+        const s = lerp(shrink || layout(line, from, W - 180, rows).size / lay.size, 1, grow)
+        g.translate(x, y)
+        g.scale(s, s)
+        g.translate(-x, -y)
+      }
       const height = lay.size * 1.16
+      const run = opts.lead && lead === 'bar' ? window.SingAlong.leadTime(line.gap, line.a - line.show - 0.1, project.beat || 0.5) : 0
+      if (run && t > line.a - run && t < line.a + 0.25) {
+        const right = x + lay.words[0].x - lay.size * 0.2
+        window.SingAlong.leadBar(g, {
+          right,
+          y: y - ((lay.rows - 1) / 2) * height - lay.size * 0.34,
+          w: clamp(right - 24, 40, 300),
+          h: Math.min(24, lay.size * 0.2),
+          p: t < line.a ? 1 - (line.a - t) / run : 1 + (t - line.a),
+          strength: opacity,
+          fill: palette.accent,
+          back: alpha(palette.ink, 0.85),
+        })
+      }
       g.save()
       g.font = `${font.weight} ${lay.size}px ${font.css}`
       g.textAlign = 'left'
@@ -607,17 +758,16 @@
           g.scale(s, s)
           g.translate(-cx, -(wy - lay.size * 0.35))
         }
-        const lit = pop ? (t >= word.fs ? 1 : 0) : k
-        g.globalAlpha = opacity * (lit > 0 ? 1 : idle)
+        g.globalAlpha = opacity * (t >= word.fs ? 1 : idle)
         g.lineWidth = lay.size * 0.12
         g.strokeStyle = alpha(palette.ink, 0.85)
         g.strokeText(word.w, wx, wy)
         g.fillStyle = palette.light
         g.fillText(word.w, wx, wy)
-        if (lit > 0) {
+        if (k > 0) {
           g.globalAlpha = opacity
           g.beginPath()
-          g.rect(wx - 8, wy - lay.size * 1.3, (spot.w + 16) * lit, lay.size * 1.8)
+          g.rect(wx - 8, wy - lay.size * 1.3, (spot.w + 16) * k, lay.size * 1.8)
           g.clip()
           g.fillStyle = palette.accent
           g.fillText(word.w, wx, wy)
@@ -625,11 +775,12 @@
         g.restore()
       })
       g.restore()
+      g.restore()
     }
 
     /* Three dots that go out one by one before the voice returns. */
     const drawCue = (line, x, y, t) => {
-      if (line.gap < 3.5) return
+      if (lead !== 'dots' || line.gap < 3.5) return
       const left = line.a - t
       if (left <= 0 || left > 3) return
       for (let i = 0; i < 3; i += 1) {
@@ -643,7 +794,10 @@
       g.globalAlpha = 1
     }
 
+    // Nothing darkens a background the user picked by colour.
+    const plain = project.templateId === 'blank'
     const scrim = (from, strength) => {
+      if (plain) return
       const shade = g.createLinearGradient(0, from, 0, H)
       shade.addColorStop(0, alpha(palette.ink, 0))
       shade.addColorStop(0.45, alpha(palette.ink, strength))
@@ -657,46 +811,63 @@
       for (let i = 0; i < lines.length && lines[i].show <= t; i += 1) index = i
       const line = lines[index]
       const next = lines[index + 1]
-      const ended = line ? smooth(line.e + 1, line.e + 1.5, t) : 1
+      const ended = line ? smooth(line.e + 0.5, line.e + 0.9, t) : 1
       const enter = line ? smooth(line.show, line.show + 0.35, t) : 0
-      const on = line ? enter * (1 - (next && next.show <= line.e + 1.5 ? 0 : ended)) : 0
+      const leaving = 1 - (next && !next.long ? 0 : ended)
+      // The words stay lit from line to line. They only fade as a section opens or ends.
+      const stay = line ? (line.opens ? enter : 1) * leaving : 0
+      const moved = !line || line.opens ? 1 : smooth(line.show, line.show + line.move, t)
 
       if (style === 'dual-line') {
-        if (on > 0) scrim(H * 0.52, 0.62 * on)
+        if (stay > 0) scrim(H * 0.52, 0.62 * stay)
         underlay(g, t)
+        breaks(g, t)
         if (!line) return
-        drawLine(line, W / 2, 850 + (1 - enter) * 60, 118 * scale, t, { opacity: on })
+        const big = 118 * scale
+        const small = 68 * scale
+        // The sung line lifts away, the waiting line rises and grows into its place, and a new one comes in below.
+        if (!line.opens) drawLine(lines[index - 1], W / 2, 850 - moved * big, big, t, { opacity: stay * (1 - smooth(0, 0.75, moved)) })
+        drawLine(line, W / 2, lerp(1000, 850, moved), big, t, { opacity: stay * lerp(0.8, 1, moved), from: small, grow: moved, lead: true })
+        if (next && !next.long) drawLine(next, W / 2, 1000 + (1 - moved) * 50, small, t, { opacity: stay * 0.8 * smooth(0.3, 1, moved) })
         drawCue(line, W / 2, 690, t)
-        if (next && next.a - line.e < 6) drawLine(next, W / 2, 1000 + (1 - enter) * 24, 62 * scale, t, { opacity: on * 0.62 })
         return
       }
 
       if (style === 'word-pop') {
-        if (on > 0) {
-          g.fillStyle = alpha(palette.ink, 0.34 * on)
+        if (stay > 0 && !plain) {
+          g.fillStyle = alpha(palette.ink, 0.34 * stay)
           g.fillRect(0, 0, W, H)
         }
         underlay(g, t)
+        breaks(g, t)
         if (!line) return
-        drawLine(line, W / 2, 610, 164 * scale, t, { opacity: on, rows: 3, pop: true, idle: 0.32 })
+        // The next line waits as a small copy of itself, so the whole block grows into place.
+        const px = 164 * scale
+        const big = { rows: 3, pop: true, idle: 0.8 }
+        const small = (item) => ({ ...big, shrink: layout(item, px, W - 180, 3).rows > 2 ? 0.36 : 0.42 })
+        if (!line.opens) drawLine(lines[index - 1], W / 2, 610 - 220 * moved, px, t, { ...big, opacity: stay * (1 - smooth(0, 0.6, moved)) })
+        drawLine(line, W / 2, lerp(970, 610, moved), px, t, { ...small(line), opacity: stay, grow: moved, lead: true })
+        if (next && !next.long) drawLine(next, W / 2, 970 + (1 - moved) * 50, px, t, { ...small(next), opacity: stay * smooth(0.3, 1, moved), grow: 0 })
         drawCue(line, W / 2, 330, t)
         return
       }
 
-      const visible = line ? on : 0
-      if (visible > 0) {
+      const visible = stay
+      if (visible > 0 && !plain) {
         g.fillStyle = alpha(palette.ink, 0.5 * visible)
         g.fillRect(0, 0, W, H)
       }
       underlay(g, t)
+      breaks(g, t)
       if (!line) return
       const pitch = 148 * scale
-      const at = index - 1 + smooth(line.show, line.show + 0.55, t)
-      for (let i = Math.max(0, index - 3); i <= Math.min(lines.length - 1, index + 3); i += 1) {
+      const at = index - 1 + moved
+      for (let i = Math.max(0, index - 4); i <= Math.min(lines.length - 1, index + 5); i += 1) {
         const off = i - at
         const near = clamp(1 - Math.abs(off))
-        const fade = clamp(1.05 - Math.abs(off) * 0.3) * (off < -0.5 ? 0.55 : 1)
-        drawLine(lines[i], W / 2, 590 + off * pitch, (82 + near * 18) * scale, t, { opacity: visible * fade * lerp(0.55, 1, near) })
+        // Lines still to come stay easy to read. Lines already sung step back.
+        const fade = off < 0 ? clamp(1.05 + off * 0.3) * lerp(1, 0.55, clamp(-off)) : clamp(1.05 - off * 0.15)
+        drawLine(lines[i], W / 2, 590 + off * pitch, 100 * scale, t, { from: 82 * scale, grow: near, opacity: visible * fade * lerp(off < 0 ? 0.55 : 0.8, 1, near), lead: i === index })
       }
       drawCue(line, W / 2, 590 - pitch * 1.05, t)
     }
@@ -748,9 +919,9 @@
         } catch { /* System fonts stand in. */ }
         const scale = clamp(project.lyricScale || 1, 0.6, 1.3)
         const style = project.lyricStyle || 'bounce-ball'
-        lyrics = style === 'bounce-ball' || style === 'fill-sweep'
-          ? singAlong(ctx, project, font, scale, underlay, style === 'bounce-ball')
-          : focusLyrics(ctx, project, font, scale, underlay, style)
+        // The two-row engine also draws the progress bar for the other animations.
+        const rows = singAlong(ctx, project, font, scale, underlay, style === 'bounce-ball', media)
+        lyrics = style === 'bounce-ball' || style === 'fill-sweep' ? rows : focusLyrics(ctx, project, font, scale, underlay, style, rows.drawBreaks)
       }
 
       const sceneAt = (t) => {
@@ -807,6 +978,7 @@
         looks[look](ctx, t, env)
         drawTitle(ctx, t, env)
         lyrics?.render(ctx, t)
+        drawWatermark(ctx, t, env, media.get(project.bar?.logo))
       }
 
       /* Exact: seek every clip to the frame. For stills, scrubbing and export. */
@@ -832,7 +1004,7 @@
         const old = project
         project = next
         const loading = loadAssets()
-        const keys = ['lyrics', 'lyricStyle', 'lyricFont', 'lyricScale', 'palette', 'brand', 'shots', 'title', 'beat']
+        const keys = ['templateId', 'lyrics', 'lyricStyle', 'lyricFont', 'lyricScale', 'lyricDust', 'leadIn', 'palette', 'brand', 'bar', 'shots', 'title', 'beat']
         if (keys.some((key) => old[key] !== next[key])) await buildLyrics()
         await loading
       }

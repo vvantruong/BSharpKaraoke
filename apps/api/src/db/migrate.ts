@@ -155,6 +155,31 @@ alter table projects add column if not exists doc jsonb;
 alter table projects add column if not exists film_js text not null default '';
 alter table jobs add column if not exists credits_used integer not null default 0;
 alter table jobs add column if not exists cost_ticks bigint not null default 0;
+alter table projects add column if not exists revision integer not null default 0;
+alter table projects add column if not exists media_folder text;
+alter table jobs add column if not exists params jsonb;
+alter table jobs add column if not exists agent boolean not null default false;
+create table if not exists agent_keys (
+  id text primary key,
+  user_id text not null references "user"(id) on delete cascade,
+  name text not null,
+  hash text not null,
+  created_at timestamptz not null default now(),
+  last_used_at timestamptz
+);
+create unique index if not exists agent_keys_hash_idx on agent_keys(hash);
+create index if not exists agent_keys_user_id_idx on agent_keys(user_id);
+create table if not exists song_versions (
+  id text primary key,
+  project_id text not null references projects(id) on delete cascade,
+  subtitle text not null,
+  audio_asset text references assets(id) on delete set null,
+  vocal_asset text references assets(id) on delete set null,
+  made_for text not null default '',
+  late_by real not null default 0,
+  created_at timestamptz not null default now()
+);
+create index if not exists song_versions_project_id_idx on song_versions(project_id);
 `
 
 const backfillProjectDocs = async () => {

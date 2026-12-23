@@ -1,7 +1,6 @@
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
-import { pipeline } from 'node:stream/promises'
 import Fastify from 'fastify'
 import cors from '@fastify/cors'
 import multipart from '@fastify/multipart'
@@ -12,24 +11,36 @@ import { db } from './db/client.js'
 import { assets, jobs, lyricDocs, projects, user } from './db/schema.js'
 import { env } from './env.js'
 import { compileProject, hydrateProjectDoc } from './lib/compile.js'
+import { changeSongVersion, createSongVersion, deleteSongVersion, listSongVersions, readVersionDoc, versionBlocker, versionFiles } from './lib/song-versions.js'
 import { listFilmVersions, restoreFilmVersion } from './lib/versions.js'
 import { getCreditBalance, requireCredits } from './lib/credits.js'
 import { newId, slugify } from './lib/ids.js'
 import { lyricsToText, parseLyricSheet, timeSheet } from './lib/lyrics.js'
-import { readPeaks, PEAK_RATE } from './lib/audio-analysis.js'
+import { readPeaks, writeSpectrum, PEAK_RATE } from './lib/audio-analysis.js'
 import { applyPatch, parsePatch } from './lib/doc-patch.js'
 import { jobTypes, type JobType, type ProjectDoc } from '@bsharp/shared'
-import { blankDoc, ensureProjectDir, projectDir, readProjectDoc, writeProjectDoc } from './lib/project-fs.js'
-import { buildShots, fitShots, probeDuration } from './lib/timeline.js'
+import { blankDoc, editProjectDoc, ensureProjectDir, projectDir, readProjectDoc, readRevision, RevisionConflict, writeProjectDoc } from './lib/project-fs.js'
 import { requireAdmin, requireUser } from './lib/session.js'
+import { agentRoutes } from './agent-routes.js'
+import { HttpError } from './lib/errors.js'
+import { MAX_UPLOAD, storeMedia } from './lib/media.js'
+import { claimMediaFolder, claimMissingFolders } from './lib/media-folder.js'
 
-const app = Fastify({ logger: true })
+// Signed file links are longer than the router's default of 100 characters.
+const app = Fastify({ logger: true, routerOptions: { maxParamLength: 4000 } })
 
 await app.register(cors, {
   origin: [env.clientOrigin, env.publicUrl],
   credentials: true,
 })
-await app.register(multipart, { limits: { fileSize: 500 * 1024 * 1024 } })
+await app.register(multipart, { limits: { fileSize: MAX_UPLOAD } })
+
+app.setErrorHandler((error, request, reply) => {
+  if (error instanceof HttpError) return reply.code(error.status).send({ error: error.message })
+  if (error instanceof RevisionConflict) return reply.code(409).send({ error: error.message })
+  request.log.error(error)
+  return reply.send(error)
+})
 
 app.route({
   method: ['GET', 'POST'],
@@ -100,7 +111,7 @@ app.patch('/api/admin/users/:id', async (request, reply) => {
   return { ok: true }
 })
 
-app.get('/api/projects', async (request, reply) => {
+app.get('/api/projects', { config: { agent: true } }, async (request, reply) => {
   const session = await requireUser(request, reply)
   if (!session) return
   const rows = await db.select({
@@ -112,6 +123,7 @@ app.get('/api/projects', async (request, reply) => {
     accent: sql<string | null>`${projects.doc}->'palette'->>'accent'`,
     ink: sql<string | null>`${projects.doc}->'palette'->>'ink'`,
     lines: sql<number>`coalesce(jsonb_array_length(${projects.doc}->'lyrics'), 0)`,
+    versions: sql<number>`(select count(*)::int from song_versions where song_versions.project_id = projects.id)`,
   }).from(projects).where(eq(projects.ownerId, session.user.id)).orderBy(desc(projects.updatedAt))
   const ids = rows.map((row) => row.id)
   const [stills, exported] = ids.length ? await Promise.all([
@@ -129,15 +141,21 @@ app.get('/api/projects', async (request, reply) => {
   }
 })
 
-app.post('/api/projects', async (request, reply) => {
+app.post('/api/projects', { config: { agent: true } }, async (request, reply) => {
   const session = await requireUser(request, reply)
   if (!session) return
-  const body = (request.body || {}) as { title?: string; artist?: string }
+  const body = (request.body || {}) as { title?: string; artist?: string; mediaFolder?: string }
   const title = (body.title || '').trim().slice(0, 200) || 'Untitled karaoke'
   const artist = (body.artist || '').trim().slice(0, 200)
   const id = newId()
   const slug = `${slugify(title)}-${id.slice(0, 8)}`
   await db.insert(projects).values({ id, ownerId: session.user.id, title, artist, slug, language: 'auto' })
+  try {
+    await claimMediaFolder(id, title, typeof body.mediaFolder === 'string' ? body.mediaFolder : undefined)
+  } catch (error) {
+    await db.delete(projects).where(eq(projects.id, id))
+    throw error
+  }
   await writeProjectDoc(session.user.id, id, blankDoc(title, artist, 'auto'))
   await compileProject(session.user.id, id)
   return { id, slug }
@@ -152,7 +170,15 @@ const loadOwnedProject = async (userId: string, projectId: string, isAdmin: bool
 
 const isAdminUser = (session: { user: { role?: string | null } }) => session.user.role === 'admin'
 
-app.get('/api/projects/:id', async (request, reply) => {
+/* An agent must name the version it read, so it never overwrites work it has not seen. */
+const basedOn = (session: { agent: unknown }, body: unknown) => {
+  if (!session.agent) return undefined
+  const revision = (body as { revision?: unknown } | null)?.revision
+  if (typeof revision !== 'number') throw new HttpError(400, 'Send the revision you last read')
+  return revision
+}
+
+app.get('/api/projects/:id', { config: { agent: true } }, async (request, reply) => {
   const session = await requireUser(request, reply)
   if (!session) return
   const { id } = request.params as { id: string }
@@ -161,10 +187,10 @@ app.get('/api/projects/:id', async (request, reply) => {
   if (!row) return reply.code(404).send({ error: 'Project not found' })
   const { doc, rows: media } = await hydrateProjectDoc(row.ownerId, row.id)
   const jobRows = await db.select().from(jobs).where(eq(jobs.projectId, id)).orderBy(desc(jobs.createdAt))
-  return { project: row, doc, assets: media, jobs: jobRows }
+  return { project: row, doc, assets: media, jobs: jobRows, versions: await listSongVersions(id, doc, media) }
 })
 
-app.patch('/api/projects/:id', async (request, reply) => {
+app.patch('/api/projects/:id', { config: { agent: true } }, async (request, reply) => {
   const session = await requireUser(request, reply)
   if (!session) return
   const { id } = request.params as { id: string }
@@ -172,10 +198,10 @@ app.patch('/api/projects/:id', async (request, reply) => {
   if (!row) return reply.code(404).send({ error: 'Project not found' })
   const parsed = parsePatch(request.body)
   if ('error' in parsed) return reply.code(400).send({ error: `Could not save ${parsed.error}` })
-  const doc = applyPatch(await readProjectDoc(row.ownerId, id), parsed.patch)
-  await writeProjectDoc(row.ownerId, id, doc)
+  if (session.agent && parsed.patch.filmSource === 'ai') return reply.code(403).send({ error: 'Agents cannot use the AI film' })
+  await editProjectDoc(row.ownerId, id, (doc) => { applyPatch(doc, parsed.patch) }, basedOn(session, request.body))
   await compileProject(row.ownerId, id)
-  return { ok: true }
+  return { ok: true, revision: await readRevision(id) }
 })
 
 app.delete('/api/projects/:id', async (request, reply) => {
@@ -197,69 +223,11 @@ app.post('/api/projects/:id/assets', async (request, reply) => {
   if (!row) return reply.code(404).send({ error: 'Project not found' })
   const file = await request.file()
   if (!file) return reply.code(400).send({ error: 'File required' })
-  const byName: Record<string, string> = { '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.flac': 'audio/flac', '.ogg': 'audio/ogg', '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif' }
-  const mime = /^(audio|video|image)\//.test(file.mimetype) ? file.mimetype : byName[path.extname(file.filename || '').toLowerCase()] || file.mimetype
   const roleField = file.fields.role
   const role = roleField && 'value' in roleField ? String(roleField.value) : ''
-  const stemRole = role === 'vocal' || role === 'instrumental' ? role : null
-  const kind = stemRole ? 'stem' : mime.startsWith('audio/') ? 'audio' : mime.startsWith('video/') ? 'clip' : mime.startsWith('image/') ? 'still' : null
-  if (!kind) return reply.code(400).send({ error: 'Upload audio, image, or video' })
-  if (stemRole && !mime.startsWith('audio/')) return reply.code(400).send({ error: 'Stems must be audio files' })
-  const assetId = newId()
-  const ext = path.extname(file.filename || '') || (kind === 'audio' || kind === 'stem' ? '.wav' : kind === 'clip' ? '.mp4' : '.jpg')
-  const folder = stemRole ? 'stems' : kind === 'audio' ? 'audio' : kind === 'clip' ? 'clips' : 'stills'
-  const relPath = `assets/${folder}/${assetId}${ext}`
-  const dir = await ensureProjectDir(row.ownerId, id)
-  const dest = path.join(dir, relPath)
-  await pipeline(file.file, fs.createWriteStream(dest))
-  if (file.file.truncated) {
-    await fsp.rm(dest, { force: true })
-    return reply.code(413).send({ error: 'That file is larger than 500 MB' })
-  }
-  const length = kind === 'still' ? 0 : await probeDuration(dest)
-  if (kind !== 'still' && !length) {
-    await fsp.rm(dest, { force: true })
-    return reply.code(400).send({ error: `${file.filename} could not be read. Try exporting it again as ${kind === 'clip' ? 'MP4' : 'MP3 or WAV'}.` })
-  }
-  const stat = await fsp.stat(dest)
-  await db.insert(assets).values({
-    id: assetId,
-    projectId: id,
-    kind,
-    relPath,
-    mime,
-    bytes: stat.size,
-    durationMs: length ? Math.round(length * 1000) : null,
-    originalName: file.filename || relPath,
-  })
-  const doc = await readProjectDoc(row.ownerId, id)
-  const media = await db.select().from(assets).where(eq(assets.projectId, id))
-  const plates = media.filter((item) => item.kind === 'still' || item.kind === 'clip').map((item) => ({ id: item.id }))
-  const sets = async (duration: number) => {
-    doc.duration = duration
-    doc.shots = doc.shots.some((shot) => shot.plate) ? fitShots(doc.shots, duration) : buildShots(duration, plates)
-  }
-  if (stemRole === 'vocal') {
-    doc.vocalStem = relPath
-    await fsp.rm(path.join(dir, 'lyrics/heard.json'), { force: true })
-    if (!doc.audio) await sets(length)
-  } else if (stemRole === 'instrumental') {
-    doc.instrumentalStem = relPath
-    doc.audio = relPath
-    await sets(length)
-  } else if (kind === 'audio') {
-    doc.originalAudio = relPath
-    if (!doc.instrumentalStem) {
-      doc.audio = relPath
-      await sets(length)
-    }
-  } else if (!doc.shots.some((shot) => shot.plate)) {
-    doc.shots = buildShots(doc.duration, plates)
-  }
-  await writeProjectDoc(row.ownerId, id, doc)
-  await db.update(projects).set({ updatedAt: new Date() }).where(eq(projects.id, id))
-  await compileProject(row.ownerId, id)
-  return { id: assetId, kind, relPath }
+  const versionField = file.fields.version
+  const versionId = versionField && 'value' in versionField ? String(versionField.value) : undefined
+  return storeMedia(row, { stream: file.file, isCut: () => file.file.truncated, filename: file.filename || '', mimetype: file.mimetype, role, versionId })
 })
 
 app.delete('/api/projects/:id/assets/:assetId', async (request, reply) => {
@@ -271,9 +239,9 @@ app.delete('/api/projects/:id/assets/:assetId', async (request, reply) => {
   const [asset] = await db.select().from(assets).where(and(eq(assets.id, assetId), eq(assets.projectId, id))).limit(1)
   if (!asset) return reply.code(404).send({ error: 'File not found' })
   if (asset.kind !== 'still' && asset.kind !== 'clip') return reply.code(400).send({ error: 'Replace audio by uploading a new file' })
-  const doc = await readProjectDoc(row.ownerId, id)
-  doc.shots = doc.shots.map((shot) => (shot.plate === assetId ? { ...shot, plate: '' } : shot))
-  await writeProjectDoc(row.ownerId, id, doc)
+  await editProjectDoc(row.ownerId, id, (doc) => {
+    doc.shots = doc.shots.map((shot) => (shot.plate === assetId ? { ...shot, plate: '' } : shot))
+  })
   await db.delete(assets).where(eq(assets.id, assetId))
   await fsp.rm(path.join(projectDir(row.ownerId, id), asset.relPath), { force: true })
   await compileProject(row.ownerId, id)
@@ -294,6 +262,50 @@ app.get('/api/projects/:id/peaks/:track', async (request, reply) => {
   } catch {
     return { rate: PEAK_RATE, peaks: [] }
   }
+})
+
+/* A cheap check the open studio makes, to pick up what an agent changed. */
+app.get('/api/projects/:id/pulse', { logLevel: 'warn' }, async (request, reply) => {
+  const session = await requireUser(request, reply)
+  if (!session) return
+  const { id } = request.params as { id: string }
+  const row = await loadOwnedProject(session.user.id, id, isAdminUser(session))
+  if (!row) return reply.code(404).send({ error: 'Project not found' })
+  const open = await db.select({ id: jobs.id }).from(jobs).where(and(eq(jobs.projectId, id), inArray(jobs.status, ['queued', 'running'])))
+  return { revision: row.revision, jobs: open.map((job) => job.id) }
+})
+
+app.post('/api/projects/:id/song-versions', { config: { agent: true } }, async (request, reply) => {
+  const session = await requireUser(request, reply)
+  if (!session) return
+  const { id } = request.params as { id: string }
+  const row = await loadOwnedProject(session.user.id, id, isAdminUser(session))
+  if (!row) return reply.code(404).send({ error: 'Project not found' })
+  return { id: await createSongVersion(id, (request.body as { subtitle?: unknown } | null)?.subtitle) }
+})
+
+app.patch('/api/projects/:id/song-versions/:versionId', { config: { agent: true } }, async (request, reply) => {
+  const session = await requireUser(request, reply)
+  if (!session) return
+  const { id, versionId } = request.params as { id: string; versionId: string }
+  const row = await loadOwnedProject(session.user.id, id, isAdminUser(session))
+  if (!row) return reply.code(404).send({ error: 'Project not found' })
+  const { subtitle, stillFits } = (request.body || {}) as { subtitle?: unknown; stillFits?: unknown }
+  // Only the owner can say by ear that old audio still fits a changed master.
+  await changeSongVersion(row, versionId, session.agent ? { subtitle } : { subtitle, stillFits })
+  return { ok: true }
+})
+
+app.delete('/api/projects/:id/song-versions/:versionId', async (request, reply) => {
+  const session = await requireUser(request, reply)
+  if (!session) return
+  const { id, versionId } = request.params as { id: string; versionId: string }
+  const row = await loadOwnedProject(session.user.id, id, isAdminUser(session))
+  if (!row) return reply.code(404).send({ error: 'Project not found' })
+  const open = await db.select({ id: jobs.id }).from(jobs).where(and(eq(jobs.projectId, id), inArray(jobs.status, ['queued', 'running']), sql`${jobs.params}->>'versionId' = ${versionId}`))
+  if (open.length) return reply.code(409).send({ error: 'This version is being exported. Cancel that first.' })
+  await deleteSongVersion(row, versionId)
+  return { ok: true }
 })
 
 app.get('/api/projects/:id/versions', async (request, reply) => {
@@ -323,18 +335,19 @@ app.post('/api/projects/:id/versions/:version/restore', async (request, reply) =
   }
 })
 
-const enqueue = async (ownerId: string, projectId: string, type: JobType) => {
+const enqueue = async (ownerId: string, projectId: string, type: JobType, agent = false, params: { versionId?: string; times?: number[] } | null = null) => {
+  // Each preview asks for its own moments, so it never shares a job. Each version exports on its own.
   const [open] = await db.select().from(jobs)
-    .where(and(eq(jobs.projectId, projectId), eq(jobs.type, type), inArray(jobs.status, ['queued', 'running']), sql`${jobs.updatedAt} > now() - interval '10 minutes'`)).limit(1)
-  if (open) return open.id
+    .where(and(eq(jobs.projectId, projectId), eq(jobs.type, type), sql`coalesce(${jobs.params}->>'versionId', '') = ${params?.versionId || ''}`, inArray(jobs.status, ['queued', 'running']), sql`${jobs.updatedAt} > now() - interval '10 minutes'`)).limit(1)
+  if (open && type !== 'preview') return open.id
   const id = newId()
-  await db.insert(jobs).values({ id, projectId, ownerId, type, status: 'queued' })
+  await db.insert(jobs).values({ id, projectId, ownerId, type, status: 'queued', agent, params })
   return id
 }
 
 /* Paste in, singable lines out. The rules run at once, then the worker lets the AI refine them
    (when asked) and matches every word to the vocal stem. */
-app.post('/api/projects/:id/lyrics/parse', async (request, reply) => {
+app.post('/api/projects/:id/lyrics/parse', { config: { agent: true } }, async (request, reply) => {
   const session = await requireUser(request, reply)
   if (!session) return
   const { id } = request.params as { id: string }
@@ -344,7 +357,7 @@ app.post('/api/projects/:id/lyrics/parse', async (request, reply) => {
   const text = String(body.text || '').slice(0, 60000)
   const sheet = parseLyricSheet(text)
   if (!sheet.length) return reply.code(400).send({ error: 'No sung lines found in that text' })
-  const ai = Boolean(body.ai && env.xaiApiKey)
+  const ai = Boolean(body.ai && env.xaiApiKey && !session.agent)
   if (ai) {
     try {
       await requireCredits(row.ownerId)
@@ -352,27 +365,39 @@ app.post('/api/projects/:id/lyrics/parse', async (request, reply) => {
       return reply.code(402).send({ error: error instanceof Error ? error.message : 'No AI credits remaining this month' })
     }
   }
-  const doc = await readProjectDoc(row.ownerId, id)
-  doc.lyrics = timeSheet(sheet, doc.duration)
+  const doc = await editProjectDoc(row.ownerId, id, (current) => {
+    current.lyrics = timeSheet(sheet, current.duration)
+  }, basedOn(session, request.body))
   const dir = await ensureProjectDir(row.ownerId, id)
   await fsp.writeFile(path.join(dir, 'lyrics/raw.txt'), text)
   await fsp.writeFile(path.join(dir, 'lyrics/parse.json'), JSON.stringify({ ai }))
   await fsp.writeFile(path.join(dir, 'lyrics/source.txt'), lyricsToText(doc.lyrics))
-  await writeProjectDoc(row.ownerId, id, doc)
   await db.update(lyricDocs).set({ source: 'pasted' }).where(eq(lyricDocs.projectId, id))
   await compileProject(row.ownerId, id)
-  const jobId = ai || doc.vocalStem ? await enqueue(row.ownerId, id, 'parse') : null
-  return { lyrics: doc.lyrics, jobId }
+  const jobId = ai || doc.vocalStem ? await enqueue(row.ownerId, id, 'parse', Boolean(session.agent)) : null
+  return { lyrics: doc.lyrics, jobId, revision: await readRevision(id) }
 })
 
-app.post('/api/projects/:id/jobs/:type', async (request, reply) => {
+/* The AI director runs code it wrote on this computer, and the owner checks every song before exporting it, so agents may start neither. */
+const agentJobs: JobType[] = ['separate', 'transcribe', 'align', 'preview']
+
+app.post('/api/projects/:id/jobs/:type', { config: { agent: true } }, async (request, reply) => {
   const session = await requireUser(request, reply)
   if (!session) return
   const { id, type } = request.params as { id: string; type: JobType }
   if (!jobTypes.includes(type)) return reply.code(400).send({ error: 'Unknown job' })
+  if (session.agent && !agentJobs.includes(type)) return reply.code(403).send({ error: type === 'export' ? 'The owner exports videos from the studio' : 'Agents cannot start this job' })
   const row = await loadOwnedProject(session.user.id, id, isAdminUser(session))
   if (!row) return reply.code(404).send({ error: 'Project not found' })
-  const doc: ProjectDoc = await readProjectDoc(row.ownerId, id)
+  let doc: ProjectDoc = await readProjectDoc(row.ownerId, id)
+  const wanted = (request.body as { versionId?: unknown } | null)?.versionId
+  const versionId = (type === 'export' || type === 'preview') && typeof wanted === 'string' && wanted ? wanted : undefined
+  if (versionId) {
+    const chosen = await readVersionDoc(row, versionId)
+    const blocker = versionBlocker(chosen.version)
+    if (blocker) return reply.code(400).send({ error: blocker })
+    doc = chosen.doc
+  }
   if (type === 'export' && !doc.audio) return reply.code(400).send({ error: 'Add a backing track first' })
   if (type === 'separate' && !doc.originalAudio) return reply.code(400).send({ error: 'Upload the full song first' })
   if (type === 'align' && !doc.lyrics.length) return reply.code(400).send({ error: 'Add lyrics first' })
@@ -386,7 +411,19 @@ app.post('/api/projects/:id/jobs/:type', async (request, reply) => {
       return reply.code(402).send({ error: error instanceof Error ? error.message : 'No AI credits remaining this month' })
     }
   }
-  return { jobId: await enqueue(row.ownerId, id, type) }
+  let params: { versionId?: string; times?: number[] } | null = versionId ? { versionId } : null
+  if (type === 'preview') {
+    if (!doc.audio) return reply.code(400).send({ error: 'Add a backing track first' })
+    const times = (request.body as { times?: unknown } | null)?.times
+    if (!Array.isArray(times) || !times.length || times.length > 6 || !times.every((time) => typeof time === 'number' && time >= 0 && time <= doc.duration)) {
+      return reply.code(400).send({ error: `Pick 1 to 6 times between 0 and ${Math.floor(doc.duration)} seconds` })
+    }
+    params = { ...params, times }
+  } else if (type !== 'export') {
+    const expected = basedOn(session, request.body)
+    if (expected !== undefined && expected !== await readRevision(id)) throw new RevisionConflict()
+  }
+  return { jobId: await enqueue(row.ownerId, id, type, Boolean(session.agent), params) }
 })
 
 app.post('/api/jobs/:id/cancel', async (request, reply) => {
@@ -399,7 +436,7 @@ app.post('/api/jobs/:id/cancel', async (request, reply) => {
   return { ok: true }
 })
 
-app.get('/api/jobs/:id', async (request, reply) => {
+app.get('/api/jobs/:id', { config: { agent: true } }, async (request, reply) => {
   const session = await requireUser(request, reply)
   if (!session) return
   const { id } = request.params as { id: string }
@@ -460,7 +497,7 @@ app.get('/media/:projectId/*', async (request, reply) => {
   const row = await loadOwnedProject(session.user.id, projectId, isAdmin)
   if (!row) return reply.code(404).send({ error: 'Not found' })
   const rel = (request.params as { '*': string })['*'].split('?')[0]
-  if (rel === 'karaoke.html' || rel === 'sing-along.js' || rel === 'film-runtime.js' || rel === 'film.js' || rel === 'project-data.js' || rel === 'spectrum.js' || rel === 'equalizer.js') {
+  if (rel === 'karaoke.html' || rel === 'sing-along.js' || rel === 'film-runtime.js' || rel === 'film.js' || rel === 'project-data.js' || rel === 'spectrum.js' || rel === 'equalizer.js' || rel === 'mascots.js') {
     const projectFile = path.join(projectDir(row.ownerId, row.id), rel)
     const missingCompiledFile = !fs.existsSync(projectFile) || (rel === 'karaoke.html' && !fs.existsSync(path.join(projectDir(row.ownerId, row.id), 'project-data.js')))
     if (missingCompiledFile || rel === 'karaoke.html') await compileProject(row.ownerId, row.id)
@@ -468,11 +505,16 @@ app.get('/media/:projectId/*', async (request, reply) => {
     return reply.code(404).send({ error: 'Missing file' })
   }
   const dir = projectDir(row.ownerId, row.id)
+  // The studio asks for a version's spectrum when it switches to that version.
+  const version = rel.match(/^spectrum\.([\w-]+)\.js$/)?.[1]
+  if (version) await writeSpectrum(dir, (await readVersionDoc(row, version)).doc.audio, versionFiles(version).spectrum)
   const file = path.normalize(path.join(dir, rel))
   if (!file.startsWith(dir + path.sep)) return reply.code(400).send({ error: 'Bad path' })
   if (!fs.existsSync(file)) return reply.code(404).send({ error: 'Missing file' })
   return sendFile(request, reply, file)
 })
 
+await app.register(agentRoutes)
+await claimMissingFolders()
 await fsp.mkdir(env.dataDir, { recursive: true })
 await app.listen({ port: env.port, host: '0.0.0.0' })

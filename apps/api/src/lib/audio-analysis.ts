@@ -125,8 +125,8 @@ const measureSpectrum = (pcm: Int16Array) => {
 }
 
 /* Writes spectrum.js for the equalizers. Skips the work when the audio has not changed. */
-export const writeSpectrum = async (projectDir: string, audio: string) => {
-  const target = path.join(projectDir, 'spectrum.js')
+export const writeSpectrum = async (projectDir: string, audio: string, name = 'spectrum.js') => {
+  const target = path.join(projectDir, name)
   if (!audio) {
     await fs.writeFile(target, 'window.SPECTRUM = null\n')
     return

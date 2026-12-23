@@ -15,6 +15,7 @@ import { removeScene } from '@/studio/scenes'
 import { EqualizerPanel, StylePanel } from '@/studio/StylePanel'
 import { Timeline } from '@/studio/Timeline'
 import { Transport } from '@/studio/transport'
+import { VersionPanel, VersionStrip } from '@/studio/VersionPanel'
 import { useStudio } from '@/studio/useStudio'
 
 const tabs = [
@@ -58,6 +59,9 @@ const Workspace = ({ id }: { id: string }) => {
     setTab(!doc.audio ? 'audio' : !doc.lyrics.length ? 'lyrics' : !studio.media.length ? 'scenes' : 'style')
   }, [doc, tab, studio.media.length])
 
+  // A picked word or scene belongs to the original.
+  useEffect(() => { setPick(null); setScene(null) }, [studio.version?.id])
+
   const state = useRef({ studio, scene })
   state.current = { studio, scene }
   useEffect(() => {
@@ -98,26 +102,28 @@ const Workspace = ({ id }: { id: string }) => {
     style: false,
     equalizer: false,
   }
-  const pickWord = (next: WordPick) => { setPick(next); if (next) { setScene(null); setTab('lyrics') } }
-  const pickScene = (next: string | null) => { setScene(next); if (next) { setPick(null); setTab('scenes') } }
+  const { version } = studio
+  const pickWord = (next: WordPick) => { if (version) return; setPick(next); if (next) { setScene(null); setTab('lyrics') } }
+  const pickScene = (next: string | null) => { if (version) return; setScene(next); if (next) { setPick(null); setTab('scenes') } }
 
   return (
     <div className="flex min-h-full flex-col lg:h-dvh lg:min-h-0">
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-panel pr-3">
         <Link to="/" aria-label="Your songs" className="grid h-full w-12 place-items-center text-mute hover:text-text lg:w-[76px]"><ChevronLeftIcon className="size-6" /></Link>
-        <input aria-label="Song title" className="h-9 min-w-0 flex-[0_1_18rem] rounded-md bg-transparent px-2 font-semibold hover:bg-raised focus:bg-ink focus:outline-none" value={doc.title} onChange={(event) => studio.change({ title: event.target.value }, 'title')} />
-        <input aria-label="Artist" placeholder="Artist" className="hidden h-9 min-w-0 flex-[0_1_14rem] rounded-md bg-transparent px-2 text-sm text-mute hover:bg-raised focus:bg-ink focus:text-text focus:outline-none sm:block" value={doc.artist} onChange={(event) => studio.change({ artist: event.target.value }, 'artist')} />
+        <input aria-label="Song title" readOnly={Boolean(version)} className="h-9 min-w-0 flex-[0_1_18rem] rounded-md bg-transparent px-2 font-semibold hover:bg-raised focus:bg-ink focus:outline-none" value={doc.title} onChange={(event) => studio.change({ title: event.target.value }, 'title')} />
+        <input aria-label="Artist" readOnly={Boolean(version)} placeholder="Artist" className="hidden h-9 min-w-0 flex-[0_1_14rem] rounded-md bg-transparent px-2 text-sm text-mute hover:bg-raised focus:bg-ink focus:text-text focus:outline-none sm:block" value={doc.artist} onChange={(event) => studio.change({ artist: event.target.value }, 'artist')} />
         <span className="ml-auto text-[13px] text-mute" role="status">
           {studio.saveState === 'failed' ? <Button variant="danger" size="sm" onClick={() => studio.flush().catch(() => undefined)}>Not saved. Try again</Button> : studio.saveState === 'saving' ? 'Saving' : 'Saved'}
         </span>
         <Button size="sm" className="ml-2 h-9 px-4" onClick={() => setExporting(true)}>{studio.active.some((job) => job.type === 'export') ? 'Exporting' : 'Export'}</Button>
       </header>
+      {studio.master?.audio ? <VersionStrip studio={studio} /> : null}
 
       <div className="flex min-h-0 flex-1 flex-col-reverse lg:flex-row">
         <nav aria-label="Studio" className="sticky bottom-0 z-30 flex shrink-0 border-t border-line bg-panel lg:static lg:w-[76px] lg:flex-col lg:border-t-0 lg:border-r lg:py-2">
           {tabs.map((item) => (
-            <button key={item.id} type="button" aria-current={tab === item.id ? 'page' : undefined} onClick={() => setTab(item.id)}
-              className={cn('relative flex h-16 flex-1 flex-col items-center justify-center gap-1 text-[11px] lg:flex-none', tab === item.id ? 'text-lyric' : 'text-mute hover:text-text')}>
+            <button key={item.id} type="button" disabled={Boolean(version)} title={version ? 'Shared with the original' : undefined} aria-current={tab === item.id && !version ? 'page' : undefined} onClick={() => setTab(item.id)}
+              className={cn('relative flex h-16 flex-1 flex-col items-center justify-center gap-1 text-[11px] lg:flex-none', version ? 'text-mute opacity-40' : tab === item.id ? 'text-lyric' : 'text-mute hover:text-text')}>
               <span className="relative">
                 <item.icon className="size-6" />
                 {done[item.id] ? <CheckIcon aria-label="added" className="absolute -top-1 -right-2.5 size-3.5 rounded-full bg-scene text-ink" /> : null}
@@ -127,15 +133,16 @@ const Workspace = ({ id }: { id: string }) => {
           ))}
         </nav>
         <aside data-panel className="shrink-0 border-line bg-panel lg:w-[348px] lg:overflow-y-auto lg:border-r">
-          {tab === 'audio' ? <AudioPanel studio={studio} onNext={() => setTab('lyrics')} /> : null}
-          {tab === 'lyrics' ? <LyricsPanel studio={studio} transport={transport} ai={ai} pick={pick} onPick={pickWord} /> : null}
-          {tab === 'scenes' ? <ScenePanel studio={studio} transport={transport} selected={scene} onSelect={pickScene} /> : null}
-          {tab === 'style' ? <StylePanel studio={studio} ai={ai} /> : null}
-          {tab === 'equalizer' ? <EqualizerPanel studio={studio} /> : null}
+          {version ? <VersionPanel key={version.id} studio={studio} transport={transport} version={version} /> : null}
+          {!version && tab === 'audio' ? <AudioPanel studio={studio} onNext={() => setTab('lyrics')} /> : null}
+          {!version && tab === 'lyrics' ? <LyricsPanel studio={studio} transport={transport} ai={ai} pick={pick} onPick={pickWord} /> : null}
+          {!version && tab === 'scenes' ? <ScenePanel studio={studio} transport={transport} selected={scene} onSelect={pickScene} /> : null}
+          {!version && tab === 'style' ? <StylePanel studio={studio} transport={transport} ai={ai} /> : null}
+          {!version && tab === 'equalizer' ? <EqualizerPanel studio={studio} /> : null}
         </aside>
         <main className="flex min-w-0 flex-1 flex-col">
           <div className="h-[calc(100vw*9/16+5.5rem)] max-h-[70vh] min-h-0 lg:h-auto lg:max-h-none lg:flex-1"><Preview studio={studio} transport={transport} /></div>
-          <Timeline studio={studio} transport={transport} pick={pick} onPick={pickWord} scene={scene} onScene={pickScene} />
+          <Timeline studio={studio} transport={transport} pick={version ? null : pick} onPick={pickWord} scene={version ? null : scene} onScene={pickScene} />
         </main>
       </div>
 

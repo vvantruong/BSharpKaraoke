@@ -70,7 +70,7 @@ Then open:
 - Admin login is in `.env` as `ADMIN_EMAIL` / `ADMIN_PASSWORD`
 - Test user login is in `.env` as `TEST_USER_EMAIL` / `TEST_USER_PASSWORD`
 
-To start API, worker, and frontend together in one terminal:
+To start the API, worker, frontend and agent service together in one terminal:
 
 ```bash
 cd /Users/VT2/development/BSharpKaraoke
@@ -107,14 +107,32 @@ Docker Desktop can run the same stack later with `docker compose up --build`. Lo
 2. **Lyrics**: paste them from anywhere. Chords, credits and timestamps are removed and each word is timed to the vocal. With no lyrics, the studio can listen and write them down.
 3. **Fix the words**: drag words between lines, drag lines to reorder, slide or trim words on the timeline, double-click to retype, or tap the timing in with the space bar.
 4. **Backgrounds**: drop in images and videos. "Arrange for me" cuts them to the song. Drag onto a scene to swap, drag a cut to move it.
-5. **Style** and **Equalizer**: seven looks, five lyric animations, seven equalizer effects, colours and fonts.
+5. **Style** and **Equalizer**: eight looks (including Blank, a plain colour or gradient), five lyric animations, seven equalizer effects, star dust, colours and fonts. The title card takes a credits line. Your name and logo go on the progress bar, with your colours and an animated rider, and on an optional watermark in any corner. It fills the intro and any break of 7 seconds or more, a lead-in bar cues the first word after a shorter pause, and upcoming lines show ahead of the voice.
 6. **Export**: 1080p MP4 with the backing track as sound. You can keep editing while it renders.
+
+### Versions in other keys
+
+**Add version**, above the editor, makes another key of the same song. A version keeps only its subtitle and its audio. Lyrics, timing, backgrounds, style and equalizer are read from the original, so editing the original changes every version. Its backing track must be the same length as the original: change the pitch, not the speed. The studio refuses a file that is more than half a second off, warns when one seems to start early or late, and marks versions to check if the original's backing track is replaced. The export window makes one version or all of them, one at a time. After updating from an older version, run `npm run db:migrate` once.
+
+## Agents
+
+`apps/agent` lets an outside agent, such as a Grok Bot, make videos with the same steps you use in the studio. It is an MCP server at `http://localhost:4100/mcp` and starts with `npm run dev`, or alone with `npm run dev:agent`. After updating from an older version, run `npm run db:migrate` once.
+
+- **Key**: create one under your profile, in **Bot access**. The agent sends it as `Authorization: Bearer <key>`. Removing the key also ends its file links.
+- **Media folder**: `media/` holds your own files, with a subfolder for each project that the app creates for you. You can also make a folder first and ask the agent to start a song from it. Files at the top of `media/`, such as a logo, can be used in any song. Agents can list this folder, read lyric files and copy files into a song. They cannot change it. Set `MEDIA_DIR` in `.env` to keep it somewhere else.
+- **Guide**: [`media/BOT-GUIDE.md`](media/BOT-GUIDE.md) teaches a Bot the whole job. It sits in the media folder because that is the only folder agents can read. Update it when the tools change.
+- **Exports**: agents prepare songs and versions and draw preview frames. Only you can export.
+- **Reach**: a key covers every song in its account. Agents cannot delete songs, run the AI director, use admin pages or change the account.
+- **Edits**: every edit names the revision it was based on and is refused if the song changed since. An open studio picks up agent edits within a few seconds.
+- **Files**: agents send and fetch files through signed links. Upload links work once, for an hour. Download links last a day.
+- **Jobs**: the worker runs one job at a time, and jobs started in the studio go before an agent's.
+- **Outside access**: the service only listens on this computer. A Cloudflare tunnel named `bsharp-karaoke` lets cloud agents in at `https://karaoke.8thwonderalgo.win/mcp`. It leads to port 4100 only, never the studio or its API. Its settings are in `~/.cloudflared/bsharp-karaoke.yml`, `npm run dev` starts and stops it with the app, and `AGENT_PUBLIC_URL` in `.env` holds its address. Cloudflare takes files up to 100 MB; larger ones go in the media folder. To run the app without it, start `dev:api`, `dev:worker`, `dev:web` and `dev:agent` separately. On another computer, `npm run dev` skips the tunnel until that settings file exists.
 
 ## Notes
 
 - AI features need an xAI key in `.env` as `XAI_API_KEY`: reading messy lyric sheets and directing a custom film. Without it, built-in rules clean the lyrics and everything else works.
 - Each Grok call is recorded in the credit ledger. Users start with `DEFAULT_MONTHLY_CREDITS` (500). One credit equals `$0.01` of Grok spend, rounded up.
-- Lyric timing uses forced alignment with Meta's MMS model (`apps/worker/aligner`). **Its weights are licensed CC-BY-NC 4.0, for non-commercial use only.** Replace the model before charging for this app.
+- Lyric timing uses forced alignment with Meta's MMS model (`apps/worker/aligner`). **Its weights are licensed CC-BY-NC 4.0, for non-commercial use only.** The stem splitter's weights are also for personal and research use only. Both must be replaced before charging for this app: see [the commercial deployment notes](docs/commercial-deployment.md).
 - Transcription uses Whisper large-v3.
 - Project settings, lyrics, versions, and film code live in Postgres. Songs, stems, pictures, clips, and exports stay on disk under `data/users/.../projects/...`.
 - The preview and the export draw with the same code in `packages/karaoke-runtime`, so they match.

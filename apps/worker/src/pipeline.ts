@@ -1,11 +1,11 @@
 import { once } from 'node:events'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { and, eq } from 'drizzle-orm'
+import { and, desc, eq } from 'drizzle-orm'
 import { spawn } from 'node:child_process'
 import type { LyricLine, ProjectDoc, Shot } from '@bsharp/shared'
 import { assets, jobs, lyricDocs, projects } from '../../api/src/db/schema.js'
-import { compileProject } from '../../api/src/lib/compile.js'
+import { compileProject, compileVersion } from '../../api/src/lib/compile.js'
 import { newId } from '../../api/src/lib/ids.js'
 import { alignLyricsToWords, draftTimings, linesFromHeardWords, lyricsToText, phraseLines, type TimedWord } from '../../api/src/lib/lyrics.js'
 import { projectDir, readProjectDoc, writeProjectDoc } from '../../api/src/lib/project-fs.js'
@@ -19,7 +19,7 @@ type Db = {
   delete: any
 }
 
-type JobRow = { id: string; projectId: string }
+type JobRow = { id: string; projectId: string; params?: unknown }
 
 const setProgress = async (db: Db, jobId: string, progress: number) => {
   await db.update(jobs).set({ progress, updatedAt: new Date() }).where(eq(jobs.id, jobId))
@@ -327,14 +327,14 @@ const prepareClips = async (dir: string, clips: { id: string; relPath: string }[
   return proxies
 }
 
-export const openFilm = async (projectId: string, db: Db, dir: string) => {
+export const openFilm = async (projectId: string, db: Db, dir: string, file = 'karaoke.html') => {
   const media = await db.select().from(assets).where(eq(assets.projectId, projectId)) as (typeof assets.$inferSelect)[]
   const proxies = await prepareClips(dir, media.filter((item) => item.kind === 'clip'))
   const browser = await launchBrowser()
   try {
     const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } })
     await page.addInitScript((value) => { Object.assign(window, { CLIP_PROXIES: value }) }, proxies)
-    await page.goto(`file://${path.join(dir, 'karaoke.html')}?export=1`)
+    await page.goto(`file://${path.join(dir, file)}?export=1`)
     await page.waitForFunction(() => (window as unknown as { __MOTION?: { isReady?: boolean } }).__MOTION?.isReady, null, { timeout: 60000 })
     return { browser, page }
   } catch (error) {
@@ -343,16 +343,23 @@ export const openFilm = async (projectId: string, db: Db, dir: string) => {
   }
 }
 
+/* The film to draw: the master, or one version laid over it. */
+const compileFor = async (project: typeof projects.$inferSelect, job: JobRow) => {
+  const { versionId } = (job.params || {}) as { versionId?: string }
+  if (versionId) return compileVersion(project.ownerId, project.id, versionId)
+  await compileProject(project.ownerId, project.id)
+  return { doc: await readProjectDoc(project.ownerId, project.id), page: 'karaoke.html' }
+}
+
 export const runExport = async (db: Db, job: JobRow) => {
   const project = await loadProject(db, job.projectId)
-  await compileProject(project.ownerId, project.id)
+  const { doc, page: file } = await compileFor(project, job)
   const dir = projectDir(project.ownerId, project.id)
-  const doc = await readProjectDoc(project.ownerId, project.id)
   if (!doc.audio) throw new Error('Add a backing track first')
   const rel = `exports/${job.id}.mp4`
   const partial = path.join(dir, 'exports', `${job.id}.part.mp4`)
   const frames = Math.max(1, Math.round(doc.duration * doc.fps))
-  const { browser, page } = await openFilm(project.id, db, dir)
+  const { browser, page } = await openFilm(project.id, db, dir, file)
   const encoder = spawn('ffmpeg', [
     '-v', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(doc.fps), '-i', '-',
     '-i', path.join(dir, doc.audio), '-map', '0:v', '-map', '1:a',
@@ -389,4 +396,38 @@ export const runExport = async (db: Db, job: JobRow) => {
   } finally {
     await browser.close()
   }
+}
+
+const PREVIEWS_KEPT = 3
+
+/* Still frames at chosen moments, so an agent can look before it exports. */
+export const runPreview = async (db: Db, job: JobRow) => {
+  const project = await loadProject(db, job.projectId)
+  const { doc, page: file } = await compileFor(project, job)
+  const dir = projectDir(project.ownerId, project.id)
+  const { times } = job.params as { times: number[] }
+  const rel = `previews/${job.id}`
+  await fs.mkdir(path.join(dir, rel), { recursive: true })
+  const { browser, page } = await openFilm(project.id, db, dir, file)
+  try {
+    for (let i = 0; i < times.length; i += 1) {
+      const last = Math.max(0, Math.round(doc.duration * doc.fps) - 1)
+      const frame = await page.evaluate(async (index) => {
+        await (window as unknown as { __MOTION: { renderFrame: (n: number) => Promise<boolean> } }).__MOTION.renderFrame(index)
+        const small = document.createElement('canvas')
+        small.width = 1280
+        small.height = 720
+        small.getContext('2d')?.drawImage(document.getElementById('film') as HTMLCanvasElement, 0, 0, 1280, 720)
+        return small.toDataURL('image/jpeg', 0.8).slice(23)
+      }, Math.min(last, Math.round(times[i] * doc.fps)))
+      await fs.writeFile(path.join(dir, rel, `${i}.jpg`), Buffer.from(frame, 'base64'))
+      await setProgress(db, job.id, (i + 1) / times.length)
+    }
+  } finally {
+    await browser.close()
+  }
+  await db.update(jobs).set({ resultPath: rel }).where(eq(jobs.id, job.id))
+  const old = await db.select({ id: jobs.id }).from(jobs)
+    .where(and(eq(jobs.projectId, project.id), eq(jobs.type, 'preview'))).orderBy(desc(jobs.createdAt)).offset(PREVIEWS_KEPT) as { id: string }[]
+  await Promise.all(old.map((item) => fs.rm(path.join(dir, 'previews', item.id), { recursive: true, force: true })))
 }

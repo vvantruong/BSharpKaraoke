@@ -1,5 +1,7 @@
 import type { LyricLine, LyricWord } from '@bsharp/shared'
 
+export { needsCheck } from '@bsharp/shared'
+
 /* Pure edits on timed lyrics. Lines stay in time order and words never overlap. */
 
 const MIN = 0.08
@@ -165,11 +167,4 @@ export const tapWord = (lines: LyricLine[], index: number, time: number) => {
     if (i > index) return { ...word, fs: r3(word.fs + delta), fe: r3(word.fe + delta) }
     return word
   })))
-}
-
-/* Words worth a second look: the aligner was unsure, or there is a hole inside the line. */
-export const needsCheck = (line: LyricLine, wi: number) => {
-  const word = line.w[wi]
-  if (word.q === undefined) return false
-  return word.q < 0.3 || (wi > 0 && word.fs - line.w[wi - 1].fs > 4.5)
 }

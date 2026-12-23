@@ -1,12 +1,16 @@
 import { SparklesIcon } from '@heroicons/react/24/outline'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
-import { equalizers, lyricFonts, lyricStyles, templates, type EqualizerId, type EqualizerSettings, type LyricStyleId, type ProjectDoc, type TemplateId } from '@bsharp/shared'
+import { equalizers, leadIns, lyricDusts, lyricFonts, lyricStyles, templates, type EqualizerId, type EqualizerSettings, type LyricDustId, type LyricStyleId, type ProjectDoc, type TemplateId } from '@bsharp/shared'
 import { Button } from '@/components/ui/button'
-import { Input, Textarea } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/input'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { JobStrip, Section, Segments, Slider, Swatch } from './parts'
+import { BackdropSection } from './BackdropSection'
+import { BarSection } from './BarSection'
+import { BrandSection, TitleSection } from './BrandSection'
+import type { Transport } from './transport'
 import type { Studio } from './useStudio'
 
 type Palette = ProjectDoc['palette']
@@ -20,6 +24,7 @@ const lookArt: Record<TemplateId, (p: Palette) => ReactNode> = {
   vinyl: (p) => <><rect width="160" height="90" fill={p.ink} /><circle cx="54" cy="45" r="34" fill="#0a0909" /><circle cx="54" cy="45" r="27" fill="none" stroke="#fff" opacity=".15" /><circle cx="54" cy="45" r="13" fill={p.accent} /><circle cx="54" cy="45" r="2" fill={p.ink} /><rect x="100" y="34" width="44" height="7" rx="2" fill={p.light} /><rect x="100" y="47" width="26" height="4" rx="2" fill={p.accent} /></>,
   concert: (p) => <><rect width="160" height="90" fill={p.ink} /><rect x="42" y="12" width="76" height="42" fill={p.accent} opacity=".5" /><path d="M20 0 60 80H36ZM140 0 100 80h24Z" fill={p.ball} opacity=".4" /><path d="M80 0 70 80h20Z" fill={p.light} opacity=".3" /><path d="M0 90V78q8-9 16 0t16 0 16 0 16 0 16 0 16 0 16 0 16 0 16 0 16 0V90Z" /></>,
   vhs: (p) => <><rect width="160" height="90" fill="#3d4a52" /><Hills p={p} /><path d={Array.from({ length: 22 }, (_, i) => `M0 ${i * 4 + 2}H160`).join('')} stroke="#000" strokeWidth="1.4" opacity=".4" /><path d="m12 10 9 5-9 5Z" fill={p.light} /><rect x="112" y="12" width="36" height="6" fill={p.light} /></>,
+  blank: () => <><defs><linearGradient id="blank" x2="0" y2="1"><stop stopColor="#2b1b5e" /><stop offset="1" stopColor="#c2487e" /></linearGradient></defs><rect width="160" height="90" fill="url(#blank)" /></>,
   minimal: (p) => <><defs><radialGradient id="soft"><stop stopColor={p.accent} stopOpacity=".8" /><stop offset="1" stopColor={p.accent} stopOpacity="0" /></radialGradient></defs><rect width="160" height="90" fill={p.ink} /><ellipse cx="50" cy="36" rx="70" ry="50" fill="url(#soft)" /><rect x="40" y="40" width="80" height="9" rx="3" fill={p.light} /></>,
 }
 
@@ -29,6 +34,21 @@ const styleArt: Record<LyricStyleId, ReactNode> = {
   'dual-line': <><rect x="6" y="9" width="68" height="11" rx="2" className="fill-text" /><rect x="6" y="9" width="30" height="11" rx="2" className="fill-lyric" /><rect x="20" y="27" width="40" height="5" rx="2" className="fill-text" opacity=".5" /></>,
   'word-pop': <><rect x="4" y="13" width="18" height="12" rx="2" className="fill-lyric" /><rect x="26" y="9" width="26" height="19" rx="3" className="fill-lyric" /><rect x="56" y="13" width="20" height="12" rx="2" className="fill-text" opacity=".3" /></>,
   scroll: <><rect x="18" y="3" width="44" height="5" rx="2" className="fill-text" opacity=".3" /><rect x="8" y="14" width="64" height="9" rx="2" className="fill-lyric" /><rect x="16" y="29" width="48" height="5" rx="2" className="fill-text" opacity=".45" /></>,
+}
+
+const heart = 'M0 5C-9-1-4-7 0-2 4-7 9-1 0 5Z'
+const star = 'M0-7Q.8-.8 7 0 .8.8 0 7-.8.8-7 0-.8-.8 0-7Z'
+const spots = [[14, 21], [32, 10], [47, 23], [64, 12]]
+const scatter = (draw: (i: number) => ReactNode) => spots.map(([x, y], i) => <g key={i} transform={`translate(${x} ${y}) scale(${i % 2 ? 1 : 0.7})`}>{draw(i)}</g>)
+const dustArt: Record<LyricDustId, ReactNode> = {
+  none: <path d="m33 9 14 14M47 9 33 23" stroke="currentColor" strokeWidth="2" opacity=".5" />,
+  dust: Array.from({ length: 14 }, (_, i) => <circle key={i} cx={6 + i * 5.2} cy={16 + Math.sin(i * 2.3) * 8} r={1 + (i % 3) * 0.6} className="fill-lyric" />),
+  stars: scatter(() => <path d={star} className="fill-lyric" />),
+  embers: Array.from({ length: 11 }, (_, i) => <ellipse key={i} cx={7 + i * 6.6} cy={16 + Math.sin(i * 1.9) * 9} rx="1.4" ry="2.6" fill={i % 3 ? '#ff8a32' : '#ffd36b'} />),
+  bubbles: scatter(() => <circle r="6" fill="none" strokeWidth="1.4" className="stroke-lyric" />),
+  hearts: scatter(() => <path d={heart} className="fill-ball" />),
+  notes: scatter(() => <><ellipse cx="-2" cy="5" rx="3.2" ry="2.4" className="fill-lyric" /><path d="M1 5V-7Q2-3 6-2" fill="none" strokeWidth="1.5" className="stroke-lyric" /></>),
+  snow: scatter(() => <path d="M-6 0H6M-3-5.2 3 5.2M3-5.2-3 5.2" stroke="#fff" strokeWidth="1.4" />),
 }
 
 const Row = ({ chosen, onClick, art, name, description }: { chosen: boolean; onClick: () => void; art: ReactNode; name: string; description: string }) => (
@@ -72,9 +92,11 @@ const AiDirector = ({ studio, ai }: { studio: Studio; ai: boolean }) => {
   )
 }
 
-export const StylePanel = ({ studio, ai }: { studio: Studio; ai: boolean }) => {
+export const StylePanel = ({ studio, transport, ai }: { studio: Studio; transport: Transport; ai: boolean }) => {
   const doc = studio.doc as ProjectDoc
   const aiFilm = doc.filmSource === 'ai'
+  // Dust belongs to the two-row lyric engine.
+  const twoRows = !aiFilm && (doc.lyricStyle === 'bounce-ball' || doc.lyricStyle === 'fill-sweep')
   const palette = (key: keyof Palette) => (value: string) => studio.change({ palette: { ...doc.palette, [key]: value } }, `palette-${key}`)
   return (
     <>
@@ -93,6 +115,7 @@ export const StylePanel = ({ studio, ai }: { studio: Studio; ai: boolean }) => {
           })}
         </div>
       </Section>
+      {!aiFilm && doc.templateId === 'blank' ? <BackdropSection studio={studio} /> : null}
       <Section title="Colours">
         <div className="grid grid-cols-4">
           <Swatch label="Words" value={doc.palette.light} onChange={palette('light')} />
@@ -115,11 +138,32 @@ export const StylePanel = ({ studio, ai }: { studio: Studio; ai: boolean }) => {
             ))}
           </div>
           <Slider label="Size" min={0.7} max={1.25} step={0.05} value={doc.lyricScale || 1} onChange={(lyricScale) => studio.change({ lyricScale }, 'scale')} />
+          {!aiFilm ? <Segments label="Lead-in" value={doc.leadIn || 'bar'} options={leadIns} onChange={(leadIn) => studio.change({ leadIn })} /> : null}
+          {!aiFilm ? <p className="text-[13px] text-mute">Shows when to come in after a pause of about two beats or more. The bar reaches the first word as it is sung.</p> : null}
         </div>
       </Section>
-      <Section title="Name on the count-in bar">
-        <Input aria-label="Name on the count-in bar" maxLength={40} value={doc.brand} placeholder="Leave empty for none" onChange={(event) => studio.change({ brand: event.target.value }, 'brand')} />
-      </Section>
+      {twoRows ? (
+        <Section title="Star dust">
+          <div role="group" aria-label="Star dust" className="grid grid-cols-4 gap-1.5">
+            {lyricDusts.map((item) => {
+              const chosen = (doc.lyricDust || 'dust') === item.id
+              return (
+                <button key={item.id} type="button" aria-pressed={chosen} onClick={() => studio.change({ lyricDust: item.id })} className={cn('overflow-hidden rounded-lg border-2 bg-raised', chosen ? 'border-lyric' : 'border-transparent hover:border-line')}>
+                  <svg viewBox="0 0 80 32" className="block w-full bg-ink text-mute" aria-hidden="true">{dustArt[item.id]}</svg>
+                  <span className="block py-1 text-center text-xs">{item.name}</span>
+                </button>
+              )
+            })}
+          </div>
+        </Section>
+      ) : null}
+      {!aiFilm ? (
+        <>
+          <TitleSection studio={studio} transport={transport} />
+          <BrandSection studio={studio} />
+          <BarSection studio={studio} transport={transport} />
+        </>
+      ) : null}
       <AiDirector studio={studio} ai={ai} />
     </>
   )

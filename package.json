@@ -6,11 +6,13 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "npm run dev:api & npm run dev:worker & npm run dev:web & wait",
+    "dev": "npm run dev:api & npm run dev:worker & npm run dev:web & npm run dev:agent & npm run dev:tunnel & wait",
     "setup:aligner": "uv venv --allow-existing --python 3.12 data/aligner-venv && uv pip install --python data/aligner-venv/bin/python -r apps/worker/aligner/requirements.txt",
     "dev:api": "npm run dev --workspace=@bsharp/api",
     "dev:web": "npm run dev --workspace=@bsharp/web",
     "dev:worker": "npm run dev --workspace=@bsharp/worker",
+    "dev:agent": "npm run dev --workspace=@bsharp/agent",
+    "dev:tunnel": "if [ -f ~/.cloudflared/bsharp-karaoke.yml ]; then cloudflared tunnel --config ~/.cloudflared/bsharp-karaoke.yml --loglevel warn run; else echo 'No tunnel set up: agents can only connect from this computer'; fi",
     "build": "npm run build --workspace=@bsharp/shared --workspace=@bsharp/api --workspace=@bsharp/worker --workspace=@bsharp/web",
     "db:migrate": "npm run db:migrate --workspace=@bsharp/api",
     "db:seed": "npm run db:seed --workspace=@bsharp/api"

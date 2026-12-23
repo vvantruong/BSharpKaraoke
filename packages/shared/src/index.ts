@@ -1,8 +1,10 @@
+export * from './scenes.js'
+
 export type UserRole = 'user' | 'admin'
 
 export type AssetKind = 'audio' | 'still' | 'clip' | 'stem' | 'export'
 
-export const jobTypes = ['analyze', 'compile', 'export', 'separate', 'transcribe', 'align', 'build', 'produce', 'parse'] as const
+export const jobTypes = ['analyze', 'compile', 'export', 'separate', 'transcribe', 'align', 'build', 'produce', 'parse', 'preview'] as const
 export type JobType = typeof jobTypes[number]
 
 export type JobStatus = 'queued' | 'running' | 'done' | 'error' | 'cancelled'
@@ -21,6 +23,13 @@ export type LyricLine = {
   text: string
   w: LyricWord[]
   chorus?: boolean
+}
+
+/** Words worth a second look: the aligner was unsure, or there is a hole inside the line. */
+export const needsCheck = (line: LyricLine, wi: number) => {
+  const word = line.w[wi]
+  if (word.q === undefined) return false
+  return word.q < 0.3 || (wi > 0 && word.fs - line.w[wi - 1].fs > 4.5)
 }
 
 export type Palette = {
@@ -47,18 +56,40 @@ export const templates = [
   { id: 'concert', name: 'Concert', description: 'Stage beams sweep around a big screen of your footage.', palette: { ink: '#060914', light: '#f2f6ff', accent: '#6aa8ff', ball: '#ffd23f' } },
   { id: 'vhs', name: 'VHS tape', description: 'Scanlines, colour bleed and a running tape counter.', palette: { ink: '#0d0f12', light: '#f1f5ea', accent: '#5dffa9', ball: '#ff3b5c' } },
   { id: 'minimal', name: 'Soft focus', description: 'Pictures melt into a blur so the words lead.', palette: { ink: '#141a22', light: '#ffffff', accent: '#ffc7a3', ball: '#ff6b4a' } },
+  { id: 'blank', name: 'Blank', description: 'A plain colour or gradient with no pictures.', palette: { ink: '#10131f', light: '#ffffff', accent: '#ffd76a', ball: '#ff5a7a' } },
 ] as const satisfies readonly { id: string; name: string; description: string; palette: Palette }[]
 export type TemplateId = typeof templates[number]['id']
 export const templateIds = templates.map((item) => item.id) as TemplateId[]
 
+/** What the Blank look is painted with. Solid uses the first colour only. */
+export type Backdrop = {
+  kind: 'solid' | 'linear' | 'radial'
+  colors: string[]
+  /** Degrees, 0 runs left to right and 90 top to bottom. */
+  angle: number
+  /** The gradient slowly turns. */
+  drift: boolean
+}
+export const defaultBackdrop: Backdrop = { kind: 'linear', colors: ['#2b1b5e', '#c2487e'], angle: 90, drift: false }
+export const backdropPresets = [
+  { name: 'Dusk', colors: ['#2b1b5e', '#c2487e'] },
+  { name: 'Ocean', colors: ['#06283d', '#1f8a9c'] },
+  { name: 'Sunrise', colors: ['#7a2f5b', '#e0694f', '#f3b562'] },
+  { name: 'Forest', colors: ['#0b2b26', '#3f7d58'] },
+  { name: 'Candy', colors: ['#8a4fd0', '#f07bb0'] },
+  { name: 'Aurora', colors: ['#0b1d3a', '#1b8a78', '#6b4fc0'] },
+  { name: 'Rose', colors: ['#5c1a33', '#d9667b'] },
+  { name: 'Night', colors: ['#05060d', '#2a3358'] },
+] as const
+
 /* Lyric animations. */
 
 export const lyricStyles = [
-  { id: 'bounce-ball', name: 'Bouncing ball', description: 'A ball lands on each word as it is sung.' },
+  { id: 'bounce-ball', name: 'Bouncing ball', description: 'A ball lands on each word as it fills with colour.' },
   { id: 'fill-sweep', name: 'Colour sweep', description: 'Two rows of words fill with colour.' },
-  { id: 'dual-line', name: 'Now and next', description: 'The current line is large with the next one waiting below.' },
-  { id: 'word-pop', name: 'Word pop', description: 'Big centred words that light up one at a time.' },
-  { id: 'scroll', name: 'Scrolling verse', description: 'The verse rolls upward past the line being sung.' },
+  { id: 'dual-line', name: 'Now and next', description: 'A large line fills with colour, the next one waits below.' },
+  { id: 'word-pop', name: 'Word pop', description: 'Big centred words that pop up and fill with colour.' },
+  { id: 'scroll', name: 'Scrolling verse', description: 'The verse rolls upward as the current line fills with colour.' },
 ] as const
 export type LyricStyleId = typeof lyricStyles[number]['id']
 export const lyricStyleIds = lyricStyles.map((item) => item.id) as LyricStyleId[]
@@ -69,6 +100,76 @@ export const lyricFonts = [
   { id: 'serif', name: 'Playfair', css: '"Playfair Display", Georgia, serif' },
   { id: 'poster', name: 'Oswald', css: '"Oswald", "Be Vietnam Pro", sans-serif' },
 ] as const
+/** Particles that lift off words as they are sung (bouncing ball and colour sweep only). */
+export const lyricDusts = [
+  { id: 'none', name: 'Off' },
+  { id: 'dust', name: 'Star dust' },
+  { id: 'stars', name: 'Stars' },
+  { id: 'embers', name: 'Embers' },
+  { id: 'bubbles', name: 'Bubbles' },
+  { id: 'hearts', name: 'Hearts' },
+  { id: 'notes', name: 'Notes' },
+  { id: 'snow', name: 'Snow' },
+] as const
+export type LyricDustId = typeof lyricDusts[number]['id']
+export const lyricDustIds = lyricDusts.map((item) => item.id) as LyricDustId[]
+
+/** How a singer is told a line is coming after a break. */
+export const leadIns = [
+  { id: 'none', name: 'Off' },
+  { id: 'bar', name: 'Bar' },
+  { id: 'dots', name: 'Beat dots' },
+] as const
+export type LeadInId = typeof leadIns[number]['id']
+export const leadInIds = leadIns.map((item) => item.id) as LeadInId[]
+
+/** Who rides the progress bar between verses. */
+export const barMascots = [
+  { id: 'none', name: 'Nobody' },
+  { id: 'fire', name: 'Fire' },
+  { id: 'cat', name: 'Cat' },
+  { id: 'bunny', name: 'Bunny' },
+  { id: 'duck', name: 'Duck' },
+  { id: 'ghost', name: 'Ghost' },
+  { id: 'heart', name: 'Heart' },
+  { id: 'rocket', name: 'Rocket' },
+] as const
+export type BarMascotId = typeof barMascots[number]['id']
+export const barMascotIds = barMascots.map((item) => item.id) as BarMascotId[]
+
+export type BarSettings = {
+  mascot: BarMascotId
+  font: 'mono' | 'song'
+  /** Asset id of an uploaded logo, or empty. */
+  logo: string
+  /** Leaves the name and logo off the bar. The watermark still shows them. */
+  hideBrand?: boolean
+  /** Empty colours follow the look. */
+  fill: string
+  badge: string
+  text: string
+}
+/** The brand name and logo, kept in a corner for the whole song. */
+export const watermarkCorners = [
+  { id: 'none', name: 'Off' },
+  { id: 'top-left', name: 'Top left' },
+  { id: 'top-right', name: 'Top right' },
+  { id: 'bottom-left', name: 'Bottom left' },
+  { id: 'bottom-right', name: 'Bottom right' },
+] as const
+export type WatermarkCorner = typeof watermarkCorners[number]['id']
+export const watermarkCornerIds = watermarkCorners.map((item) => item.id) as WatermarkCorner[]
+export type Watermark = {
+  corner: WatermarkCorner
+  show: 'both' | 'logo' | 'name'
+  /** 1 is the normal size. */
+  size: number
+  opacity: number
+}
+export const defaultWatermark: Watermark = { corner: 'none', show: 'both', size: 1, opacity: 0.7 }
+
+export const defaultBar: BarSettings = { mascot: 'fire', font: 'mono', logo: '', fill: '', badge: '', text: '' }
+
 export type LyricFontId = typeof lyricFonts[number]['id']
 export const lyricFontIds = lyricFonts.map((item) => item.id) as LyricFontId[]
 
@@ -146,6 +247,10 @@ export const kenBurns = (motion: ShotMotion, [x, y]: [number, number]): KenBurns
 export type ProjectDoc = {
   title: string
   artist: string
+  /** Which key or version this is, on the title card under the artist. Each version has its own. */
+  subtitle?: string
+  /** One line under the artist on the title card, such as who wrote the song. */
+  credits?: string
   language: string
   duration: number
   fps: number
@@ -161,6 +266,8 @@ export type ProjectDoc = {
   lyricStyle?: LyricStyleId
   lyricFont?: LyricFontId
   lyricScale?: number
+  lyricDust?: LyricDustId
+  leadIn?: LeadInId
   equalizer?: EqualizerSettings
   instructions?: string
   /** 'ai' plays the film Grok coded, 'studio' plays the chosen look. */
@@ -168,6 +275,9 @@ export type ProjectDoc = {
   produced?: boolean
   version?: number
   brand: string
+  bar?: BarSettings
+  watermark?: Watermark
+  backdrop?: Backdrop
   palette: Palette
   shots: Shot[]
   lyrics: LyricLine[]
@@ -175,11 +285,35 @@ export type ProjectDoc = {
 
 /** The parts of a project the studio may save. Stems, duration and versions belong to the server. */
 export const editableKeys = [
-  'title', 'artist', 'language', 'templateId', 'lyricStyle', 'lyricFont', 'lyricScale', 'equalizer',
-  'instructions', 'filmSource', 'brand', 'palette', 'shots', 'lyrics',
+  'title', 'artist', 'subtitle', 'credits', 'language', 'templateId', 'lyricStyle', 'lyricFont', 'lyricScale', 'lyricDust', 'leadIn', 'equalizer',
+  'instructions', 'filmSource', 'brand', 'bar', 'watermark', 'backdrop', 'palette', 'shots', 'lyrics',
 ] as const satisfies readonly (keyof ProjectDoc)[]
 export type EditableKey = typeof editableKeys[number]
 export type DocPatch = Partial<Pick<ProjectDoc, EditableKey>>
+
+/** Another key of the same song. Everything it does not hold comes from the master. */
+export type SongVersion = {
+  id: string
+  subtitle: string
+  audio: { path: string; name: string; duration: number } | null
+  /** A guide in the same key. Only heard in the studio. */
+  vocal: { path: string; name: string; duration: number } | null
+  /** Seconds the audio starts after the master, when that can be told. */
+  lateBy: number
+  problem: 'no-audio' | 'length' | 'master-changed' | null
+}
+
+/** Seconds a version may differ from the master before the lyrics drift. Encoders pad files a little. */
+export const MAX_LENGTH_GAP = 0.5
+
+export const withVersion = (doc: ProjectDoc, version: SongVersion): ProjectDoc => ({
+  ...doc,
+  subtitle: version.subtitle,
+  audio: version.audio?.path || '',
+  instrumentalStem: version.audio?.path,
+  vocalStem: version.vocal?.path,
+  originalAudio: '',
+})
 
 export const defaultMonthlyCredits = 500
 

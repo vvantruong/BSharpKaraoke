@@ -31,6 +31,7 @@
     <script src="./project-data.js"></script>
     <script src="./spectrum.js"></script>
     <script src="./equalizer.js"></script>
+    <script src="./mascots.js"></script>
     <script src="./sing-along.js"></script>
     <script src="./film-runtime.js"></script>
     <script src="./film.js"></script>
@@ -100,9 +101,9 @@
               if (film.update) await film.update(next)
               else film = await window.KaraokeFilm.boot(next)
             },
-            reloadSpectrum: () => new Promise((resolve) => {
+            reloadSpectrum: (version = '') => new Promise((resolve) => {
               const script = document.createElement('script')
-              script.src = `./spectrum.js?t=${Date.now()}`
+              script.src = `./spectrum${version && `.${version}`}.js?t=${Date.now()}`
               script.onload = script.onerror = resolve
               document.body.append(script)
             }),

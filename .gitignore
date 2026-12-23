@@ -15,3 +15,5 @@ playwright-report
 test-results
 .turbo
 coverage
+/media/*
+!/media/BOT-GUIDE.md

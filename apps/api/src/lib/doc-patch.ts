@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { editableKeys, equalizerIds, lyricFontIds, lyricStyleIds, shotMotions, templateIds, type DocPatch, type ProjectDoc } from '@bsharp/shared'
+import { barMascotIds, editableKeys, equalizerIds, leadInIds, lyricDustIds, lyricFontIds, lyricStyleIds, shotMotions, templateIds, watermarkCornerIds, type DocPatch, type ProjectDoc } from '@bsharp/shared'
 
 const ids = <T extends string>(values: readonly T[]) => z.enum(values as unknown as [T, ...T[]])
 const color = z.string().regex(/^#[0-9a-f]{6}$/i)
@@ -30,10 +30,14 @@ const shot = z.object({
 const patchSchema = z.object({
   title: z.string().trim().min(1).max(200),
   artist: z.string().max(200),
+  subtitle: z.string().max(80),
+  credits: z.string().max(200),
   language: z.string().max(12),
   templateId: ids(templateIds),
   lyricStyle: ids(lyricStyleIds),
   lyricFont: ids(lyricFontIds),
+  lyricDust: ids(lyricDustIds),
+  leadIn: ids(leadInIds),
   lyricScale: z.number().min(0.6).max(1.3),
   equalizer: z.object({
     type: ids(equalizerIds),
@@ -45,6 +49,27 @@ const patchSchema = z.object({
   instructions: z.string().max(4000),
   filmSource: z.enum(['studio', 'ai']),
   brand: z.string().max(60),
+  bar: z.object({
+    mascot: ids(barMascotIds),
+    font: z.enum(['mono', 'song']),
+    logo: z.string().max(80),
+    hideBrand: z.boolean().optional(),
+    fill: z.union([z.literal(''), color]),
+    badge: z.union([z.literal(''), color]),
+    text: z.union([z.literal(''), color]),
+  }),
+  watermark: z.object({
+    corner: ids(watermarkCornerIds),
+    show: z.enum(['both', 'logo', 'name']),
+    size: z.number().min(0.5).max(2),
+    opacity: unit,
+  }),
+  backdrop: z.object({
+    kind: z.enum(['solid', 'linear', 'radial']),
+    colors: z.array(color).min(1).max(3),
+    angle: z.number().min(0).max(360),
+    drift: z.boolean(),
+  }),
   palette: z.object({ ink: color, light: color, accent: color, ball: color }),
   shots: z.array(shot).max(500),
   lyrics: z.array(line).max(1000),

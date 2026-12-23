@@ -10,7 +10,7 @@ type Player = {
   live: (time: number) => void
   seek: (time: number) => Promise<void>
   update: (project: unknown) => Promise<void>
-  reloadSpectrum: () => Promise<void>
+  reloadSpectrum: (version?: string) => Promise<void>
 }
 
 export const Preview = ({ studio, transport }: { studio: Studio; transport: Transport }) => {
@@ -49,8 +49,9 @@ export const Preview = ({ studio, transport }: { studio: Studio; transport: Tran
 
   const latest = useRef(doc)
   latest.current = doc
-  const assets = useRef(studio.media)
-  assets.current = studio.media
+  const drawn = [...studio.media, ...studio.logos.filter((asset) => asset.id === doc.bar?.logo)]
+  const assets = useRef(drawn)
+  assets.current = drawn
   const push = useCallback(() => {
     chain.current = chain.current.then(async () => {
       if (!player.current) return
@@ -69,12 +70,17 @@ export const Preview = ({ studio, transport }: { studio: Studio; transport: Tran
     return () => window.clearTimeout(wait)
   }, [doc, studio.assets, ready, push])
 
-  const audio = useRef(doc.audio)
+  // The page opens with the original's spectrum. A version, or new audio, needs its own.
+  const versionId = studio.version?.id || ''
+  const heard = useRef({ ready: 0, sound: '' })
   useEffect(() => {
-    if (audio.current === doc.audio) return
-    audio.current = doc.audio
-    player.current?.reloadSpectrum().then(push)
-  }, [doc.audio, push])
+    if (!ready) return
+    const sound = `${versionId}:${doc.audio}`
+    const fresh = heard.current.ready !== ready
+    if (!fresh && heard.current.sound === sound) return
+    heard.current = { ready, sound }
+    if (!fresh || versionId) player.current?.reloadSpectrum(versionId).then(push)
+  }, [doc.audio, versionId, ready, push])
 
   useEffect(() => transport.onFrame((at, on) => {
     if (on) player.current?.live(at)

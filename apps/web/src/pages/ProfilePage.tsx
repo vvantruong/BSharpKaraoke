@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
+import { BotAccess } from './BotAccess'
 
 type Credits = { monthlyCredits: number; usedCredits: number; remainingCredits: number }
 
@@ -15,6 +16,7 @@ export const ProfilePage = ({ user }: { user: { name: string; email: string } })
         <div className="mt-4 h-2 overflow-hidden rounded-full bg-raised"><div className="h-full bg-lyric" style={{ width: `${data?.monthlyCredits ? (data.remainingCredits / data.monthlyCredits) * 100 : 0}%` }} /></div>
         <p className="mt-2 text-sm tabular-nums">{data ? `${data.remainingCredits} of ${data.monthlyCredits} left` : 'Checking'}</p>
       </section>
+      <BotAccess />
     </div>
   )
 }

@@ -135,7 +135,7 @@
  * 5. Line timing
  *    Normal appear: onset − 2.6s. Count-in appear: onset − 4 beats − 0.6s.
  *    A continuation row appears with its first part. A slot stays free 0.15s.
- *    Entrance ~0.28s fade and 18px settle. Waiting line alpha 0.72, scale 0.95,
+ *    Entrance ~0.28s fade and 18px settle. Waiting line alpha 0.84, scale 0.95,
  *    waking 0.3s before the lead-in.
  *    Clear: vocal end + 0.5s, fade 0.3s.
  *    Optional breathe: ~1.2% with energy, ~1% extra on the chorus punch.
@@ -162,6 +162,9 @@
  *    above any stacked Vietnamese mark (a tilde on a circumflex, a hook, a
  *    capital with an accent), so they never sit on a diacritic.
  *    No first-word glow.
+ *    lead: 'bar' replaces both with one bar that runs into the first word of
+ *    any row after a rest of two beats (0.75s to 1s). It moves at a steady speed for up
+ *    to 3s and arrives on the onset, so the singer can time the entry.
  *
  * 8. Effects
  *    Motes: min(16, 6 + 2×graphemes) per word, +3 in a chorus. Life ~1.7s.
@@ -174,6 +177,7 @@
  *    "B# Production") rides the head of the fill in a dark pill. The brand
  *    text is the sung highlight (default #3aa0ff). One flame sits above the
  *    brand, centred on the wordmark. It is a single tongue, drawn from t.
+ *    Another rider can take its place: bar.mascot names one in mascots.js.
  *    It is not a row of dots and not a video or GIF. Omit it when reduced
  *    motion is on. The fill hits 100% as the meter ends (the next count-in).
  *    Fade in 0.6s, out over the last 0.5s. No meter on the outro.
@@ -387,6 +391,102 @@
       pillText: hexColor(acc),
       motif: { core: [hexColor(mixColor(acc, white, 0.85)), hexColor(acc)], ring: hexColor(acc), ring2: hexColor(acc2) },
     }
+  }
+
+  /* The run-up to a line after a break. It fills at a steady speed and touches the
+     first word exactly as that word is sung. right: where it ends. p: 0 to 1, above 1 it fades. */
+  const leadBar = (ctx, { right, y, w, h, p, strength, fill, back }) => {
+    const left = right - w
+    ctx.save()
+    ctx.globalAlpha = strength * clamp(p > 1 ? 1 - (p - 1) * 4 : 1)
+    ctx.fillStyle = back
+    ctx.beginPath()
+    ctx.roundRect(left - 4, y - h / 2 - 4, w + 8, h + 8, h / 2 + 4)
+    ctx.fill()
+    ctx.fillStyle = 'rgba(255,255,255,0.28)'
+    ctx.beginPath()
+    ctx.roundRect(left, y - h / 2, w, h, h / 2)
+    ctx.fill()
+    ctx.fillStyle = fill
+    ctx.beginPath()
+    ctx.roundRect(left, y - h / 2, Math.max(h, w * clamp(p)), h, h / 2)
+    ctx.fill()
+    ctx.fillStyle = '#ffffff'
+    ctx.beginPath()
+    ctx.arc(left + Math.max(h, w * clamp(p)) - h / 2, y, h * 0.36, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.restore()
+  }
+  // Seconds the bar runs for, or 0 when the pause is too short to need one. Two beats of rest is enough, a breath is not.
+  const leadTime = (gap, seen, beat = 0.5) => {
+    const time = Math.min(3, gap - 0.15, seen)
+    // Half a tenth of slack, because times are rounded to whole frames.
+    return gap + 0.05 >= clamp(2 * beat, 0.75, 1) && time >= 0.55 ? time : 0
+  }
+
+  // Particles above sung words. Each draws one shape at the origin, about r in radius.
+  // ink: 'tint' film colour, 'ball' ball colour, or a fixed css colour. share: how many of the usual particles.
+  const DUSTS = {
+    dust: { ink: 'tint', size: 1, share: 1, glow: true, draw: (ctx, r) => { ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill() } },
+    stars: {
+      ink: 'tint', size: 4.2, share: 0.6, glow: true, spin: 1.2, twinkle: true,
+      draw: (ctx, r) => {
+        ctx.beginPath()
+        ctx.moveTo(0, -r)
+        for (const [cx, cy, x, y] of [[0.12, -0.12, 1, 0], [0.12, 0.12, 0, 1], [-0.12, 0.12, -1, 0], [-0.12, -0.12, 0, -1]]) ctx.quadraticCurveTo(cx * r, cy * r, x * r, y * r)
+        ctx.fill()
+      },
+    },
+    embers: { ink: '#ff8a32', alt: '#ffd36b', size: 1.15, share: 1, glow: true, twinkle: true, sway: 1.8, lift: 1.5, draw: (ctx, r) => { ctx.beginPath(); ctx.ellipse(0, 0, r * 0.75, r * 1.35, 0, 0, Math.PI * 2); ctx.fill() } },
+    bubbles: {
+      ink: 'tint', size: 3.6, share: 0.6, sway: 1.6, lift: 1.2,
+      draw: (ctx, r) => {
+        ctx.lineWidth = Math.max(1.4, r * 0.16)
+        ctx.beginPath()
+        ctx.arc(0, 0, r, 0, Math.PI * 2)
+        ctx.stroke()
+        ctx.beginPath()
+        ctx.arc(-r * 0.35, -r * 0.35, r * 0.2, 0, Math.PI * 2)
+        ctx.fill()
+      },
+    },
+    hearts: {
+      ink: 'ball', size: 3.8, share: 0.5, tilt: 0.35,
+      draw: (ctx, r) => {
+        ctx.beginPath()
+        ctx.moveTo(0, r)
+        ctx.bezierCurveTo(-r * 1.7, -r * 0.1, -r * 0.8, -r * 1.3, 0, -r * 0.45)
+        ctx.bezierCurveTo(r * 0.8, -r * 1.3, r * 1.7, -r * 0.1, 0, r)
+        ctx.fill()
+      },
+    },
+    notes: {
+      ink: 'tint', size: 4, share: 0.45, tilt: 0.3,
+      draw: (ctx, r) => {
+        ctx.lineWidth = Math.max(1.6, r * 0.18)
+        ctx.beginPath()
+        ctx.ellipse(-r * 0.3, r * 0.75, r * 0.46, r * 0.34, -0.35, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.beginPath()
+        ctx.moveTo(r * 0.1, r * 0.7)
+        ctx.lineTo(r * 0.1, -r)
+        ctx.quadraticCurveTo(r * 0.2, -r * 0.45, r * 0.75, -r * 0.3)
+        ctx.stroke()
+      },
+    },
+    snow: {
+      ink: '#ffffff', size: 3, share: 0.7, spin: 0.7, sway: 2, fall: true,
+      draw: (ctx, r) => {
+        ctx.lineWidth = Math.max(1.3, r * 0.2)
+        ctx.beginPath()
+        for (let i = 0; i < 3; i++) {
+          const a = (i * Math.PI) / 3
+          ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r)
+          ctx.lineTo(-Math.cos(a) * r, -Math.sin(a) * r)
+        }
+        ctx.stroke()
+      },
+    },
   }
 
   // Count-in motifs. (ctx, { open, colors }), drawn at the origin, ~40px tall.
@@ -638,6 +738,7 @@
         c: src.c,
         e: src.e == null ? (w.length ? w[w.length - 1].fe : 0) : +src.e,
         cd: src.cd,
+        flow: src.flow || null,
         chorus: !!src.chorus,
         ln: src.ln,
         cont: src.cont,
@@ -925,6 +1026,8 @@
     const font = opts.font || DEFAULTS.font
     const mono = opts.mono || DEFAULTS.mono
     const brand = opts.brand != null ? opts.brand : DEFAULTS.brand
+    // The bar's badge: { mascot, font, logo } where logo is an image or a function that returns one.
+    const bar = opts.bar || {}
     const K = Object.assign({}, DEFAULTS.K, opts.K || {})
     const BALL = Object.assign({}, DEFAULTS.BALL, opts.ball || {})
     const C = Object.assign({}, DEFAULTS.colors, opts.colors || {})
@@ -1001,7 +1104,30 @@
       const wd = L.w[i]
       return clamp((t - a) / Math.max(0.12, wd.fe - a))
     }
-    const lineVis = (L, t) => smooth(L.a, L.a + 0.28, t) * (1 - smooth(L.c, L.c + 0.3, t))
+    /* flow, set per line by the film, scrolls the two rows instead of swapping lines in place:
+       { enter, turn, move, leave, leaveFor }. The line comes in below over `enter` seconds from L.a,
+       climbs to the top row at `turn`, and lifts away at `leave` as the next one climbs. */
+    const lineVis = (L, t) => smooth(L.a, L.a + (L.flow?.enter || 0.28), t)
+      * (1 - smooth(L.c, L.c + (L.flow?.leaveFor ? L.flow.leaveFor * 0.7 : 0.3), t))
+    const lineY = (L, t) => {
+      const F = L.flow
+      if (!F) return K.slotY[L.slot]
+      const [top, low] = K.slotY
+      let y = top
+      if (F.turn != null) y = lerp(low + 60 * (1 - smooth(L.a, L.a + F.enter, t)), top, smooth(F.turn, F.turn + F.move, t))
+      return F.leave == null ? y : y - 150 * smooth(F.leave, F.leave + F.leaveFor, t)
+    }
+
+    // opts.lead: 'bar' runs a bar into the first word after a break. 'dots' counts beats instead. 'none' shows neither.
+    const lead = opts.lead || 'dots'
+    const runUp = new Map()
+    if (lead === 'bar') {
+      let sung = 0
+      ;[...lines].filter((L) => L.w.length).sort((x, y) => x.w[0].fs - y.w[0].fs).forEach((L) => {
+        runUp.set(L, leadTime(L.w[0].fs - sung, L.w[0].fs - L.a - 0.1, beat))
+        sung = Math.max(sung, L.w[L.w.length - 1].fe)
+      })
+    }
 
     const events = []
     lines.forEach((L, li) => {
@@ -1055,8 +1181,8 @@
       const breathe = !reduced && started && !done ? 1 + 0.012 * energy(t) + (L.chorus ? 0.01 * punch(t) : 0) : 1
       const sc = (0.95 + 0.05 * wake) * breathe
       const dir = L.slot ? 1 : -1
-      const rise = reduced ? 0 : dir * (1 - smooth(L.a, L.a + 0.35, t)) * 18
-      return { y: K.slotY[L.slot], sc, rise, wake, wakeAt, on }
+      const rise = reduced || L.flow?.turn != null ? 0 : dir * (1 - smooth(L.a, L.a + 0.35, t)) * 18
+      return { y: lineY(L, t), sc, rise, wake, wakeAt, on }
     }
 
     const screenPt = (pose, x, y) => {
@@ -1092,12 +1218,19 @@
       const px = K.px
       const y = pose.y
       ctx.save()
-      ctx.globalAlpha = vis * (0.72 + 0.28 * pose.wake)
+      ctx.globalAlpha = vis * (0.84 + 0.16 * pose.wake)
       ctx.translate(W / 2, y + pose.rise)
       ctx.scale(pose.sc, pose.sc)
       ctx.translate(-W / 2, -y)
 
-      if (!L.cont && L.ln > 0 && t > pose.wakeAt - 0.2 && t < pose.on + 0.35) {
+      const run = runUp.get(L)
+      if (run && t > pose.on - run && t < pose.on + 0.25) {
+        const right = L.w[0]._x - px * 0.2
+        const p = t < pose.on ? 1 - (pose.on - t) / run : 1 + (t - pose.on)
+        leadBar(ctx, { right, y: y - px * 0.34, w: clamp(right - 30, 60, 300), h: px * 0.2, p, strength: vis, fill: C.lead || C.meter[1] || C.meter[0], back: C.outline })
+      }
+
+      if (lead === 'dots' && !L.cont && L.ln > 0 && t > pose.wakeAt - 0.2 && t < pose.on + 0.35) {
         const w0 = L.w[0]
         const ready = pose.on - L.ln * beat
         for (let k = 0; k < L.ln; k++) {
@@ -1170,12 +1303,12 @@
         }
         ctx.restore()
 
-        if (f > 0 && !reduced) {
-          const n = Math.min(16, 6 + 2 * glyphs(wd.w).length) + (L.chorus ? 3 : 0)
+        if (f > 0 && !reduced && dust) {
+          const n = Math.max(2, Math.round((Math.min(16, 6 + 2 * glyphs(wd.w).length) + (L.chorus ? 3 : 0)) * dust.share))
           const life = 1.7
           const dur = Math.max(0.12, wd.fe - wipeStart(L, i))
           ctx.save()
-          ctx.globalCompositeOperation = 'lighter'
+          if (dust.glow) ctx.globalCompositeOperation = 'lighter'
           for (let k = 0; k < n; k++) {
             const h = rnd(wd.fs * 13.7 + k * 3.1)
             const h2 = rnd(wd.fs * 5.3 + k * 7.7)
@@ -1185,21 +1318,24 @@
             const te = wipeStart(L, i) + dur * u
             const age = (t - te) / (life * (0.75 + 0.5 * h2))
             if (age <= 0 || age >= 1) continue
-            const rise = L.slot ? 16 + 18 * h : 70 + 55 * h
-            const mx = wd._x + wd._w * u + Math.sin(age * 4.2 + k) * (5 + 7 * h2)
-            const my = y - px * 0.92 - easeOut(Math.min(1, age)) * rise
+            const rise = (L.slot ? 16 + 18 * h : 70 + 55 * h) * (dust.lift || 1)
+            const mx = wd._x + wd._w * u + Math.sin(age * 4.2 + k) * (5 + 7 * h2) * (dust.sway || 1)
+            const climb = dust.fall ? 1 - age * 0.9 : easeOut(Math.min(1, age))
+            const my = y - px * 0.92 - climb * rise
             const al = vis * Math.sin(Math.PI * Math.min(1, age * 1.5)) * (1 - age) * (0.4 + 0.5 * h2)
             const r = 1.1 + 2.6 * h
-            const col = h3 > 0.8 ? C.second : C.tint
-            ctx.globalAlpha = al * 0.35
-            ctx.fillStyle = rgba(col, 1)
-            ctx.beginPath()
-            ctx.arc(mx, my, r * 2.4, 0, Math.PI * 2)
-            ctx.fill()
-            ctx.globalAlpha = al
-            ctx.beginPath()
-            ctx.arc(mx, my, r, 0, Math.PI * 2)
-            ctx.fill()
+            const shade = dustInk(h3)
+            if (dust.glow) {
+              ctx.globalAlpha = al * 0.35
+              ctx.fillStyle = shade
+              ctx.beginPath()
+              ctx.arc(mx, my, r * 2.4, 0, Math.PI * 2)
+              ctx.fill()
+            }
+            const flicker = dust.twinkle ? 0.65 + 0.35 * Math.sin(t * 11 + k * 2.3) : 1
+            const turn = (dust.spin || 0) * (t + k) + (dust.tilt || 0) * Math.sin(t * 2 + k)
+            // Shapes need more body than specks of dust to read.
+            stamp(ctx, mx, my, dust === DUSTS.dust ? r : (0.75 + 0.9 * h) * 3.2 * dust.size, shade, (dust.glow ? al : Math.min(1, al * 1.5)) * flicker, turn)
           }
           ctx.restore()
         }
@@ -1220,16 +1356,22 @@
           ctx.restore()
         }
         const p = (t - L.e) / 1.8
-        for (let k = 0; k < 16; k++) {
+        for (let k = 0; dust && k < 16; k++) {
           const h1 = rnd(L.e * 7.3 + k)
           const h2 = rnd(L.e * 3.1 + k * 1.7)
           const ang = -Math.PI / 2 + (h1 - 0.5) * 2.2
           const sp = (90 + 140 * h2) * easeOut(p)
           const ox = lay.x0 + lay.w * (0.2 + 0.6 * h2)
           const oy = y - px * 0.4
+          const bx = ox + Math.cos(ang) * sp
+          const by = oy + Math.sin(ang) * sp + p * p * 36
+          if (dust !== DUSTS.dust) {
+            stamp(ctx, bx, by, (1 + h1) * 2.6 * dust.size, dustInk(k % 3 ? 0 : 1), vis * (1 - p) * 0.9, (dust.spin || dust.tilt || 0) * (p * 3 + k))
+            continue
+          }
           ctx.save()
           ctx.globalAlpha = vis * (1 - p) * 0.85
-          ctx.translate(ox + Math.cos(ang) * sp, oy + Math.sin(ang) * sp + p * p * 36)
+          ctx.translate(bx, by)
           ctx.rotate(ang + p * 3)
           ctx.fillStyle = k % 3 ? rgba(C.second, 1) : rgba(C.tint, 1)
           ctx.beginPath()
@@ -1239,6 +1381,24 @@
         }
       }
       ctx.letterSpacing = '0px'
+      ctx.restore()
+    }
+
+    const dust = opts.dust === 'none' || opts.dust === false ? null : DUSTS[opts.dust] || DUSTS.dust
+    const dustInk = (pick) => {
+      if (dust.ink === 'tint') return rgba(pick > 0.8 ? C.second : C.tint, 1)
+      if (dust.ink === 'ball') return C.ball || BALL.color
+      return pick > 0.6 && dust.alt ? dust.alt : dust.ink
+    }
+    const stamp = (ctx, x, y, r, shade, strength, turn = 0) => {
+      ctx.save()
+      ctx.globalAlpha = clamp(strength)
+      ctx.translate(x, y)
+      if (turn) ctx.rotate(turn)
+      ctx.fillStyle = shade
+      ctx.strokeStyle = shade
+      ctx.lineCap = 'round'
+      dust.draw(ctx, r)
       ctx.restore()
     }
 
@@ -1308,59 +1468,44 @@
       ctx.roundRect(x0, yy - th / 2, Math.max(th, w * p), th, th / 2)
       ctx.fill()
       ctx.shadowBlur = 0
-      if (brand) {
-        ctx.font = `400 32px ${mono}`
-        const bw = ctx.measureText(brand).width
-        const bh = 52
-        const lo = x0 + bw / 2 + 20
-        const hi = x0 + w - bw / 2 - 20
-        const bx = lo <= hi ? clamp(x0 + w * p, lo, hi) : x0 + w / 2
-        const pw = bw + 36
-        const pillX = bx - pw / 2
+      const logo = typeof bar.logo === 'function' ? bar.logo() : bar.logo
+      const mascot = bar.mascot || (brand ? 'fire' : 'none')
+      const logoW = logo ? logo.naturalWidth || logo.width : 0
+      const logoH = logo ? logo.naturalHeight || logo.height : 0
+      const badge = brand || logoW
+      let bx = x0 + clamp(w * p, th, w - th / 2)
+      let top = yy - th / 2 - 6
+      if (badge) {
+        ctx.font = bar.font || `400 32px ${mono}`
+        const tw = brand ? ctx.measureText(brand).width : 0
+        const fit = logoW ? Math.min(44 / logoH, 220 / logoW) : 0
+        const lw = logoW * fit
+        const inner = lw + (lw && tw ? 14 : 0) + tw
+        const bh = logoW ? 64 : 52
+        const pw = inner + 36
+        const lo = x0 + inner / 2 + 20
+        const hi = x0 + w - inner / 2 - 20
+        bx = lo <= hi ? clamp(x0 + w * p, lo, hi) : x0 + w / 2
+        top = yy - bh / 2
         ctx.fillStyle = C.pill
         ctx.beginPath()
-        ctx.roundRect(pillX, yy - bh / 2, pw, bh, bh / 2)
+        ctx.roundRect(bx - pw / 2, top, pw, bh, bh / 2)
         ctx.fill()
-        if (!reduced) {
-          ctx.save()
-          ctx.beginPath()
-          ctx.rect(bx - 36, yy - bh / 2 - 62, 72, 72)
-          ctx.clip()
-          const flick = 0.86 + 0.14 * Math.sin(t * 8.6)
-          const sway = Math.sin(t * 5.2) * 0.14
-          const baseY = yy - bh / 2 + 6
-          const paintFlame = (fw, fh, stops) => {
-            ctx.save()
-            ctx.translate(bx, baseY)
-            ctx.scale(fw, fh * flick)
-            ctx.beginPath()
-            ctx.moveTo(0, 0)
-            ctx.bezierCurveTo(-1.05, -0.08, -0.72, -0.55, sway, -1)
-            ctx.bezierCurveTo(0.4 - sway * 0.25, -0.5, 1.05, -0.12, 0, 0)
-            ctx.closePath()
-            const flame = ctx.createLinearGradient(0, 0, 0, -1)
-            stops.forEach(([at, color]) => flame.addColorStop(at, color))
-            ctx.fillStyle = flame
-            ctx.fill()
-            ctx.restore()
-          }
-          paintFlame(20, 56, [
-            [0, 'rgba(120, 12, 0, 0)'],
-            [0.18, 'rgba(190, 28, 0, 0.95)'],
-            [0.55, 'rgba(255, 110, 16, 0.95)'],
-            [1, 'rgba(255, 214, 80, 0.15)'],
-          ])
-          paintFlame(9, 48, [
-            [0, 'rgba(255, 160, 20, 0)'],
-            [0.35, 'rgba(255, 220, 90, 0.98)'],
-            [1, 'rgba(255, 252, 236, 0.95)'],
-          ])
-          ctx.restore()
+        if (lw) ctx.drawImage(logo, bx - inner / 2, yy - (logoH * fit) / 2, lw, logoH * fit)
+        if (brand) {
+          ctx.fillStyle = C.pillText
+          ctx.textAlign = 'left'
+          ctx.textBaseline = 'middle'
+          ctx.fillText(brand, bx + inner / 2 - tw, yy)
         }
-        ctx.fillStyle = C.pillText
-        ctx.textAlign = 'center'
-        ctx.textBaseline = 'middle'
-        ctx.fillText(brand, bx, yy)
+      }
+      if (!reduced && mascot !== 'none' && window.KaraokeMascots) {
+        ctx.save()
+        ctx.translate(bx, top + 3)
+        // The flame is an accent. The characters need to read from across a room.
+        if (mascot !== 'fire') ctx.scale(1.5, 1.5)
+        window.KaraokeMascots.draw(ctx, mascot, t, beat)
+        ctx.restore()
       }
       ctx.restore()
     }
@@ -1412,15 +1557,19 @@
 
       const puff = (x, y, land) => {
         const age = t - land
-        if (age < 0 || age > 0.42 || reduced) return
+        if (age < 0 || age > 0.42 || reduced || !dust) return
         ctx.save()
-        for (let k = 0; k < 12; k++) {
+        for (let k = 0; k < (dust === DUSTS.dust ? 12 : 6); k++) {
           const h = rnd(land * 19.7 + k * 3.1)
           const h2 = rnd(land * 6.3 + k * 8.9)
           const ang = -Math.PI * 0.5 + (h - 0.5) * Math.PI * 1.35
-          const sp = (14 + 48 * h2) * easeOut(Math.min(1, age / 0.26))
+          const sp = (dust === DUSTS.dust ? 0 : 20) + (14 + 48 * h2) * easeOut(Math.min(1, age / 0.26))
           const px = x + Math.cos(ang) * sp
           const py = y + Math.sin(ang) * sp * 0.62 + 70 * age * age
+          if (dust !== DUSTS.dust) {
+            stamp(ctx, px, py, (1 + h) * 1.7 * dust.size, dustInk(h2), (1 - age / 0.42) * (0.5 + 0.5 * h2), (dust.tilt || dust.spin || 0) * k)
+            continue
+          }
           ctx.globalAlpha = (1 - age / 0.42) * (0.35 + 0.6 * h2)
           ctx.fillStyle = h > 0.62 ? rgba(C.tint, 0.95) : 'rgba(251,248,241,0.9)'
           ctx.beginPath()
@@ -1440,23 +1589,33 @@
           const a = wordRest(ctx, prev, t)
           const b = wordRest(ctx, next, t)
           const [x, y] = toss(a, b, u)
+          ctx.save()
+          if (lines[prev.li].flow) ctx.globalAlpha = lerp(lineVis(lines[prev.li], t), 1, u)
           paintBall(ctx, x, y, u > 0.9)
+          ctx.restore()
           return
         }
         if (!alive) return
         const held = wordRest(ctx, prev, t)
+        ctx.save()
+        if (lines[prev.li].flow) ctx.globalAlpha = lineVis(lines[prev.li], t)
         paintBall(ctx, held[0], held[1], false)
+        ctx.restore()
         puff(held[0], held[1], prev.land)
         return
       }
       if (lineVis(lines[prev.li], t) < 0.04) return
       const rest = wordRest(ctx, prev, t)
       const landed = t - prev.land
+      ctx.save()
+      if (lines[prev.li].flow) ctx.globalAlpha = lineVis(lines[prev.li], t)
       paintBall(ctx, rest[0], rest[1], landed >= 0 && landed < 0.07)
+      ctx.restore()
       puff(rest[0], rest[1], prev.land)
     }
 
     const drawScrim = (ctx, t) => {
+      if (opts.scrim === false) return
       let s = 0
       lines.forEach((L) => { s = Math.max(s, lineVis(L, t)) })
       instrumental.forEach((I) => {
@@ -1494,7 +1653,7 @@
       drawScrim(ctx, t)
       if (opts.underlay) opts.underlay(ctx, t)
       instrumental.forEach((I) => drawMeter(ctx, I, t))
-      lines.forEach((L) => drawCountIn(ctx, L, t))
+      if (lead === 'dots') lines.forEach((L) => drawCountIn(ctx, L, t))
       lines.forEach((L) => drawLine(ctx, L, t))
       if (opts.ball !== false) drawBall(ctx, t)
       drawBrandMark(ctx, t)
@@ -1527,6 +1686,8 @@
       render,
       debug,
       bands,
+      // For films that draw their own lyrics and only want the progress bar.
+      drawBreaks: (ctx, t) => instrumental.forEach((I) => drawMeter(ctx, I, t)),
       lines,
       instrumental,
       events,
@@ -1545,5 +1706,5 @@
     }
   }
 
-  window.SingAlong = { create, compile, EQ_DEFAULTS, DEFAULTS, palette, motifs: MOTIFS, planSplits, splitLines, countInStart, loadFonts, version: 2 }
+  window.SingAlong = { create, compile, EQ_DEFAULTS, DEFAULTS, palette, motifs: MOTIFS, planSplits, splitLines, countInStart, leadBar, leadTime, loadFonts, version: 2 }
 })()

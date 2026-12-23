@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { api, clock } from '@/lib/api'
 
-type Project = { id: string; title: string; artist: string; durationMs: number; accent: string | null; ink: string | null; lines: number; cover: string | null; exported: boolean }
+type Project = { id: string; title: string; artist: string; durationMs: number; accent: string | null; ink: string | null; lines: number; cover: string | null; exported: boolean; versions: number }
 
 const stage = (project: Project) => {
   if (project.exported) return 'Exported'
@@ -57,7 +57,7 @@ export const ProjectsPage = () => {
                 {project.durationMs ? <span className="absolute right-2 bottom-2 rounded bg-ink/80 px-1.5 text-xs leading-5 tabular-nums">{clock(project.durationMs / 1000)}</span> : null}
               </span>
               <span className="mt-3 block truncate pr-10 font-semibold">{project.title}</span>
-              <span className="block truncate text-sm text-mute">{[project.artist, stage(project)].filter(Boolean).join(' · ')}</span>
+              <span className="block truncate text-sm text-mute">{[project.artist, stage(project), project.versions ? `${project.versions + 1} versions` : ''].filter(Boolean).join(' · ')}</span>
             </Link>
             <Button variant="ghost" size="icon" className="absolute right-0 bottom-1.5" aria-label={`Delete ${project.title}`} onClick={() => setDoomed(project)}><TrashIcon className="size-4" /></Button>
           </li>

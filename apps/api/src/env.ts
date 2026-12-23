@@ -16,6 +16,8 @@ export const env = {
   port: Number(process.env.PORT || 4000),
   databaseUrl: required('DATABASE_URL'),
   dataDir: process.env.DATA_DIR || path.join(root, 'data'),
+  /** The owner's own files, one subfolder per project. */
+  mediaDir: path.resolve(root, process.env.MEDIA_DIR || 'media'),
   authSecret: required('AUTH_SECRET'),
   publicUrl: process.env.PUBLIC_URL || 'http://localhost:5173',
   clientOrigin: process.env.CLIENT_ORIGIN || 'http://localhost:5173',

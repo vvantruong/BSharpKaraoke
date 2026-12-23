@@ -8,6 +8,8 @@ import { eq } from 'drizzle-orm'
 import type { ProjectDoc, TemplateId } from '@bsharp/shared'
 import { probeDuration } from './timeline.js'
 import { writeSpectrum } from './audio-analysis.js'
+import { HttpError } from './errors.js'
+import { readVersionDoc, versionBlocker, versionFiles } from './song-versions.js'
 import { isTemplateId, readStarterFilm } from './templates.js'
 
 export const hydrateProjectDoc = async (userId: string, projectId: string) => {
@@ -43,9 +45,26 @@ export const hydrateProjectDoc = async (userId: string, projectId: string) => {
   return { doc, rows, media }
 }
 
+/* The page for one version: the master's film with that version's subtitle, sound and spectrum. */
+export const compileVersion = async (userId: string, projectId: string, versionId: string) => {
+  const dir = projectDir(userId, projectId)
+  await compileProject(userId, projectId)
+  const { doc, version } = await readVersionDoc({ id: projectId, ownerId: userId }, versionId)
+  const blocker = versionBlocker(version)
+  if (blocker) throw new HttpError(400, blocker)
+  const files = versionFiles(versionId)
+  const [master, page] = await Promise.all(['project-data.js', 'karaoke.html'].map((name) => fs.readFile(path.join(dir, name), 'utf8')))
+  const { assets: media, instrumental } = JSON.parse(master.slice(master.indexOf('{'))) as { assets: unknown; instrumental: unknown }
+  await fs.writeFile(path.join(dir, files.data), `window.PROJECT = ${JSON.stringify({ ...doc, assets: media, instrumental }).replace(/</g, '\\u003c')}\n`)
+  await writeSpectrum(dir, doc.audio, files.spectrum)
+  await fs.writeFile(path.join(dir, files.page), page.replace('./project-data.js', `./${files.data}`).replace('./spectrum.js"', `./${files.spectrum}"`))
+  return { doc, page: files.page }
+}
+
 export const writeProjectData = async (userId: string, projectId: string) => {
-  const { doc, media } = await hydrateProjectDoc(userId, projectId)
-  const payload = { ...doc, assets: media, instrumental: [] as { a: number; b: number }[] }
+  const { doc, rows, media } = await hydrateProjectDoc(userId, projectId)
+  const logos = rows.filter((row) => row.kind === 'logo' && row.id === doc.bar?.logo).map((row) => ({ id: row.id, kind: row.kind, src: row.relPath }))
+  const payload = { ...doc, assets: [...media, ...logos], instrumental: [] as { a: number; b: number }[] }
   const dir = projectDir(userId, projectId)
   await fs.writeFile(path.join(dir, 'project-data.js'), `window.PROJECT = ${JSON.stringify(payload).replace(/</g, '\\u003c')}\n`)
   return payload
@@ -65,7 +84,7 @@ const writeFilmScript = async (userId: string, projectId: string, doc: ProjectDo
 export const compileProject = async (userId: string, projectId: string) => {
   const dir = projectDir(userId, projectId)
   await fs.mkdir(dir, { recursive: true })
-  await Promise.all(['sing-along.js', 'film-runtime.js', 'equalizer.js'].map((name) =>
+  await Promise.all(['sing-along.js', 'film-runtime.js', 'equalizer.js', 'mascots.js'].map((name) =>
     fs.copyFile(path.join(env.runtimeDir, name), path.join(dir, name))))
   const doc = await writeProjectData(userId, projectId)
   await writeFilmScript(userId, projectId, doc)
