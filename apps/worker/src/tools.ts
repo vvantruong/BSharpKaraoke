@@ -43,3 +43,28 @@ export const ensureWhisperModel = async () => {
 }
 
 export const demucsCli = () => path.join(repoRoot, 'node_modules/demucs/dist/cli.js')
+
+/* The Python side: forced alignment and transcription. Set up once with npm run setup:aligner. */
+const alignerPython = () => process.env.ALIGNER_PYTHON || path.join(repoRoot, 'data/aligner-venv/bin/python')
+export const hasAligner = () => fs.existsSync(alignerPython())
+
+export const runAligner = <T>(script: 'align.py' | 'transcribe.py', input: unknown, onProgress: (value: number) => void) =>
+  new Promise<T>((resolve, reject) => {
+    const child = spawn(alignerPython(), [path.join(repoRoot, 'apps/worker/aligner', script)], { stdio: ['pipe', 'pipe', 'pipe'] })
+    let stdout = ''
+    let last = ''
+    child.stdout.on('data', (chunk) => { stdout += chunk })
+    child.stderr.on('data', (chunk) => {
+      String(chunk).split(/\r?\n/).filter(Boolean).forEach((line) => {
+        const match = line.match(/^PROGRESS ([\d.]+)/)
+        if (match) onProgress(Number(match[1]))
+        else last = line
+      })
+    })
+    child.on('error', reject)
+    child.on('close', (code) => {
+      if (code !== 0) { reject(new Error(last || `${script} stopped with code ${code}`)); return }
+      try { resolve(JSON.parse(stdout) as T) } catch (error) { reject(error as Error) }
+    })
+    child.stdin.end(JSON.stringify(input))
+  })

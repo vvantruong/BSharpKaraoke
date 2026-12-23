@@ -19,6 +19,8 @@
  *     motif: myFilmMotif,          // per film: your own fn or a registered name ('bud' is the neutral default)
  *     provenance: { audio, kind: 'vocal-stem', flags: 0, tool },  // see 13
  *     K: { weight: 600 },          // lyric weight; px, maxW, slotY ... also here
+ *     ball: false,                 // no bouncing ball
+ *     underlay(ctx, t) {},         // drawn above the scrim and below the lyrics
  *     equalizer: true,             // bottom equalizer line, see 14. Then: sing.setAudioBuffer(decodedAudioBuffer)
  *   })
  *   sing.render(ctx, t)     // pure function of t
@@ -1490,10 +1492,11 @@
         lines.forEach((L) => { if (L.w.length) layoutLine(ctx, L) })
       }
       drawScrim(ctx, t)
+      if (opts.underlay) opts.underlay(ctx, t)
       instrumental.forEach((I) => drawMeter(ctx, I, t))
       lines.forEach((L) => drawCountIn(ctx, L, t))
       lines.forEach((L) => drawLine(ctx, L, t))
-      drawBall(ctx, t)
+      if (opts.ball !== false) drawBall(ctx, t)
       drawBrandMark(ctx, t)
       if (eq) eq.draw(ctx, t)
     }

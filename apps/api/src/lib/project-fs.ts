@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { eq } from 'drizzle-orm'
 import type { ProjectDoc } from '@bsharp/shared'
-import { defaultPalette } from '@bsharp/shared'
+import { defaultEqualizer, defaultPalette } from '@bsharp/shared'
 import { db } from '../db/client.js'
 import { lyricDocs, projects } from '../db/schema.js'
 import { env } from '../env.js'
@@ -37,6 +37,10 @@ export const blankDoc = (title: string, artist: string, language: string): Proje
   flow: 'full-song',
   templateId: 'cinematic',
   lyricStyle: 'bounce-ball',
+  lyricFont: 'sans',
+  lyricScale: 1,
+  equalizer: defaultEqualizer,
+  filmSource: 'studio',
   instructions: '',
   produced: false,
   version: 0,

@@ -1,0 +1,174 @@
+import { SparklesIcon } from '@heroicons/react/24/outline'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
+import { equalizers, lyricFonts, lyricStyles, templates, type EqualizerId, type EqualizerSettings, type LyricStyleId, type ProjectDoc, type TemplateId } from '@bsharp/shared'
+import { Button } from '@/components/ui/button'
+import { Input, Textarea } from '@/components/ui/input'
+import { api } from '@/lib/api'
+import { cn } from '@/lib/utils'
+import { JobStrip, Section, Segments, Slider, Swatch } from './parts'
+import type { Studio } from './useStudio'
+
+type Palette = ProjectDoc['palette']
+
+const Hills = ({ p }: { p: Palette }) => <><circle cx="116" cy="26" r="11" fill={p.light} opacity=".85" /><path d="M0 66 38 34l24 20 30-30 68 46v20H0Z" fill={p.accent} opacity=".75" /><path d="M0 76 60 56l100 26v8H0Z" fill={p.ink} opacity=".7" /></>
+
+const lookArt: Record<TemplateId, (p: Palette) => ReactNode> = {
+  cinematic: (p) => <><rect width="160" height="90" fill="#6b5a48" /><Hills p={p} /></>,
+  album: (p) => <><rect width="160" height="90" fill={p.accent} /><g transform="rotate(-5 80 45)"><rect x="34" y="10" width="92" height="66" fill="#fbf7ee" /><svg x="39" y="15" width="82" height="48" viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice"><rect width="160" height="90" fill="#8fa2a0" /><Hills p={p} /></svg></g></>,
+  neon: (p) => <><rect width="160" height="90" fill={p.ink} /><circle cx="80" cy="50" r="24" fill={p.accent} /><rect y="54" width="160" height="36" fill={p.ink} /><path d="M0 54H160M0 62H160M0 74H160M80 54V90M60 54 22 90M100 54l38 36M40 54-30 90M120 54l70 36" stroke={p.ball} strokeWidth="1.2" /></>,
+  vinyl: (p) => <><rect width="160" height="90" fill={p.ink} /><circle cx="54" cy="45" r="34" fill="#0a0909" /><circle cx="54" cy="45" r="27" fill="none" stroke="#fff" opacity=".15" /><circle cx="54" cy="45" r="13" fill={p.accent} /><circle cx="54" cy="45" r="2" fill={p.ink} /><rect x="100" y="34" width="44" height="7" rx="2" fill={p.light} /><rect x="100" y="47" width="26" height="4" rx="2" fill={p.accent} /></>,
+  concert: (p) => <><rect width="160" height="90" fill={p.ink} /><rect x="42" y="12" width="76" height="42" fill={p.accent} opacity=".5" /><path d="M20 0 60 80H36ZM140 0 100 80h24Z" fill={p.ball} opacity=".4" /><path d="M80 0 70 80h20Z" fill={p.light} opacity=".3" /><path d="M0 90V78q8-9 16 0t16 0 16 0 16 0 16 0 16 0 16 0 16 0 16 0 16 0V90Z" /></>,
+  vhs: (p) => <><rect width="160" height="90" fill="#3d4a52" /><Hills p={p} /><path d={Array.from({ length: 22 }, (_, i) => `M0 ${i * 4 + 2}H160`).join('')} stroke="#000" strokeWidth="1.4" opacity=".4" /><path d="m12 10 9 5-9 5Z" fill={p.light} /><rect x="112" y="12" width="36" height="6" fill={p.light} /></>,
+  minimal: (p) => <><defs><radialGradient id="soft"><stop stopColor={p.accent} stopOpacity=".8" /><stop offset="1" stopColor={p.accent} stopOpacity="0" /></radialGradient></defs><rect width="160" height="90" fill={p.ink} /><ellipse cx="50" cy="36" rx="70" ry="50" fill="url(#soft)" /><rect x="40" y="40" width="80" height="9" rx="3" fill={p.light} /></>,
+}
+
+const styleArt: Record<LyricStyleId, ReactNode> = {
+  'bounce-ball': <><path d="M22 12Q38-4 54 12" fill="none" stroke="currentColor" strokeDasharray="2 3" opacity=".6" /><circle cx="54" cy="12" r="5" className="fill-ball" /><rect x="8" y="22" width="26" height="7" rx="2" className="fill-lyric" /><rect x="40" y="22" width="30" height="7" rx="2" className="fill-text" /></>,
+  'fill-sweep': <><rect x="8" y="10" width="64" height="7" rx="2" className="fill-text" /><rect x="8" y="10" width="38" height="7" rx="2" className="fill-lyric" /><rect x="16" y="23" width="48" height="7" rx="2" className="fill-text" opacity=".6" /></>,
+  'dual-line': <><rect x="6" y="9" width="68" height="11" rx="2" className="fill-text" /><rect x="6" y="9" width="30" height="11" rx="2" className="fill-lyric" /><rect x="20" y="27" width="40" height="5" rx="2" className="fill-text" opacity=".5" /></>,
+  'word-pop': <><rect x="4" y="13" width="18" height="12" rx="2" className="fill-lyric" /><rect x="26" y="9" width="26" height="19" rx="3" className="fill-lyric" /><rect x="56" y="13" width="20" height="12" rx="2" className="fill-text" opacity=".3" /></>,
+  scroll: <><rect x="18" y="3" width="44" height="5" rx="2" className="fill-text" opacity=".3" /><rect x="8" y="14" width="64" height="9" rx="2" className="fill-lyric" /><rect x="16" y="29" width="48" height="5" rx="2" className="fill-text" opacity=".45" /></>,
+}
+
+const Row = ({ chosen, onClick, art, name, description }: { chosen: boolean; onClick: () => void; art: ReactNode; name: string; description: string }) => (
+  <button type="button" aria-pressed={chosen} onClick={onClick} className={cn('flex w-full items-center gap-3 rounded-lg border p-2 text-left', chosen ? 'border-lyric bg-raised' : 'border-transparent hover:bg-raised')}>
+    <svg viewBox="0 0 80 38" className="w-20 shrink-0 rounded bg-ink text-mute" aria-hidden="true">{art}</svg>
+    <span><span className="block text-sm font-semibold">{name}</span><span className="block text-[13px] leading-snug text-mute">{description}</span></span>
+  </button>
+)
+
+const AiDirector = ({ studio, ai }: { studio: Studio; ai: boolean }) => {
+  const doc = studio.doc as ProjectDoc
+  const queryClient = useQueryClient()
+  const versions = useQuery({ queryKey: ['versions', studio.id], queryFn: () => api<{ versions: { version: number; createdAt: string }[] }>(`/api/projects/${studio.id}/versions`) })
+  const credits = useQuery({ queryKey: ['credits'], queryFn: () => api<{ remainingCredits: number }>('/api/credits') })
+  const working = studio.active.some((job) => job.type === 'produce')
+  const restore = async (version: number) => {
+    try {
+      await studio.flush()
+      await api(`/api/projects/${studio.id}/versions/${version}/restore`, { method: 'POST' })
+      await studio.reload()
+      queryClient.invalidateQueries({ queryKey: ['versions', studio.id] })
+    } catch (error) { studio.say((error as Error).message, true) }
+  }
+  return (
+    <Section title="AI director" aside={ai && credits.data ? <span className="text-[13px] text-mute">{credits.data.remainingCredits} credits left</span> : null}>
+      <p className="mb-3 text-[13px] text-mute">{ai ? 'Describe a film and the AI codes a one-off version from your pictures, lyrics and this look.' : 'Add XAI_API_KEY to .env and restart to have the AI code a one-off film for this song.'}</p>
+      {ai ? <Textarea rows={3} aria-label="Directions for the AI" placeholder="Dark romantic ballad. Slow, rainy, warm light on the chorus." value={doc.instructions || ''} onChange={(event) => studio.change({ instructions: event.target.value }, 'instructions')} /> : null}
+      <div className="mt-3"><JobStrip studio={studio} types={['produce']} labels={{ produce: 'Directing your film. This takes a few minutes.' }} /></div>
+      {ai && !working ? <Button variant="outline" className="w-full" disabled={!doc.audio} onClick={() => studio.startJob('produce')}><SparklesIcon className="size-4 text-lyric" /> {doc.produced ? 'Direct a new version' : 'Direct my film'}</Button> : null}
+      {versions.data?.versions.length ? (
+        <ul className="mt-3 space-y-1 text-[13px]">
+          {versions.data.versions.map((item) => (
+            <li key={item.version} className="flex h-8 items-center justify-between">
+              <span>Version {item.version} <span className="text-mute">{item.createdAt ? new Date(item.createdAt).toLocaleDateString() : ''}</span></span>
+              {doc.filmSource === 'ai' && doc.version === item.version ? <span className="text-lyric">Showing</span> : <Button size="sm" variant="ghost" onClick={() => restore(item.version)}>Use</Button>}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </Section>
+  )
+}
+
+export const StylePanel = ({ studio, ai }: { studio: Studio; ai: boolean }) => {
+  const doc = studio.doc as ProjectDoc
+  const aiFilm = doc.filmSource === 'ai'
+  const palette = (key: keyof Palette) => (value: string) => studio.change({ palette: { ...doc.palette, [key]: value } }, `palette-${key}`)
+  return (
+    <>
+      <Section title="Look">
+        {aiFilm ? <p className="mb-3 rounded-lg bg-raised p-3 text-[13px]">You are watching the AI film. Pick a look to go back to the studio version.</p> : null}
+        <div className="grid grid-cols-2 gap-2">
+          {templates.map((look) => {
+            const chosen = !aiFilm && doc.templateId === look.id
+            return (
+              <button key={look.id} type="button" aria-pressed={chosen} title={look.description} onClick={() => studio.change({ templateId: look.id, palette: { ...look.palette }, filmSource: 'studio' })}
+                className={cn('overflow-hidden rounded-lg border-2 bg-raised text-left', chosen ? 'border-lyric' : 'border-transparent hover:border-line')}>
+                <svg viewBox="0 0 160 90" className="block w-full" aria-hidden="true">{lookArt[look.id](chosen ? doc.palette : look.palette)}</svg>
+                <span className="block px-2 py-1.5 text-[13px] font-semibold">{look.name}</span>
+              </button>
+            )
+          })}
+        </div>
+      </Section>
+      <Section title="Colours">
+        <div className="grid grid-cols-4">
+          <Swatch label="Words" value={doc.palette.light} onChange={palette('light')} />
+          <Swatch label="Sung" value={doc.palette.accent} onChange={palette('accent')} />
+          <Swatch label="Ball" value={doc.palette.ball} onChange={palette('ball')} />
+          <Swatch label="Shadow" value={doc.palette.ink} onChange={palette('ink')} />
+        </div>
+      </Section>
+      <Section title="Lyric animation">
+        <div className="-mx-2 space-y-1">
+          {lyricStyles.map((style) => <Row key={style.id} chosen={doc.lyricStyle === style.id} onClick={() => studio.change({ lyricStyle: style.id })} art={styleArt[style.id]} name={style.name} description={style.description} />)}
+        </div>
+        <div className="mt-4 space-y-3">
+          <div role="group" aria-label="Font" className="grid grid-cols-4 gap-1">
+            {lyricFonts.map((font) => (
+              <button key={font.id} type="button" aria-pressed={doc.lyricFont === font.id} onClick={() => studio.change({ lyricFont: font.id })} className={cn('rounded-lg border py-2 text-center', doc.lyricFont === font.id ? 'border-lyric bg-raised' : 'border-line hover:bg-raised')}>
+                <span className="block text-xl" style={{ fontFamily: font.css, fontWeight: 700 }}>Ấg</span>
+                <span className="text-xs text-mute">{font.name}</span>
+              </button>
+            ))}
+          </div>
+          <Slider label="Size" min={0.7} max={1.25} step={0.05} value={doc.lyricScale || 1} onChange={(lyricScale) => studio.change({ lyricScale }, 'scale')} />
+        </div>
+      </Section>
+      <Section title="Name on the count-in bar">
+        <Input aria-label="Name on the count-in bar" maxLength={40} value={doc.brand} placeholder="Leave empty for none" onChange={(event) => studio.change({ brand: event.target.value }, 'brand')} />
+      </Section>
+      <AiDirector studio={studio} ai={ai} />
+    </>
+  )
+}
+
+const wave = [5, 9, 14, 20, 16, 22, 13, 17, 10, 14, 7, 4]
+const eqArt: Record<EqualizerId, ReactNode> = {
+  none: <path d="M28 12 52 32M52 12 28 32" stroke="currentColor" strokeWidth="2" opacity=".5" />,
+  bars: wave.map((h, i) => <rect key={i} x={5 + i * 6} y={38 - h} width="4" height={h} rx="1" />),
+  mirror: wave.map((h, i) => <rect key={i} x={5 + i * 6} y={21 - h * 0.75} width="4" height={h * 1.5} rx="2" />),
+  dots: wave.map((h, i) => Array.from({ length: Math.round(h / 4) }, (_, r) => <rect key={`${i}-${r}`} x={5 + i * 6} y={34 - r * 5} width="4.4" height="3" />)),
+  line: <path d="M2 36Q8 36 12 28T22 18 32 24 42 10 52 22 62 30 78 35" fill="none" stroke="currentColor" strokeWidth="2.4" />,
+  wave: <><path d="M0 22Q12 4 24 20T48 20 80 22Q66 34 48 24T24 24 0 22Z" opacity=".9" /><path d="M0 22Q12 36 24 24T48 26 80 22Q66 8 48 18T24 20 0 22Z" opacity=".4" /></>,
+  ring: Array.from({ length: 24 }, (_, i) => { const a = (i / 24) * Math.PI * 2; const r = 11 + wave[i % 12] * 0.38; return <path key={i} d={`M${40 + Math.cos(a) * 10} ${21 + Math.sin(a) * 10}L${40 + Math.cos(a) * r} ${21 + Math.sin(a) * r}`} stroke="currentColor" strokeWidth="1.8" /> }),
+  glow: <><defs><linearGradient id="edge"><stop stopColor="currentColor" /><stop offset=".35" stopColor="currentColor" stopOpacity="0" /><stop offset=".65" stopColor="currentColor" stopOpacity="0" /><stop offset="1" stopColor="currentColor" /></linearGradient></defs><rect width="80" height="42" fill="url(#edge)" /></>,
+}
+
+export const EqualizerPanel = ({ studio }: { studio: Studio }) => {
+  const doc = studio.doc as ProjectDoc
+  const eq = doc.equalizer as EqualizerSettings
+  const color = eq.color || doc.palette.accent
+  const set = (patch: Partial<EqualizerSettings>) => studio.change({ equalizer: { ...eq, ...patch } }, `eq-${Object.keys(patch)[0]}`)
+  return (
+    <>
+      <Section title="Equalizer">
+        <div className="grid grid-cols-2 gap-2">
+          {equalizers.map((item) => (
+            <button key={item.id} type="button" aria-pressed={eq.type === item.id} onClick={() => set({ type: item.id })} className={cn('overflow-hidden rounded-lg border-2 bg-raised', eq.type === item.id ? 'border-lyric' : 'border-transparent hover:border-line')}>
+              <svg viewBox="0 0 80 42" className="block w-full bg-ink" style={{ color }} fill="currentColor" aria-hidden="true">{eqArt[item.id]}</svg>
+              <span className="block px-2 py-1.5 text-left text-[13px] font-semibold">{item.name}</span>
+            </button>
+          ))}
+        </div>
+        {!doc.audio ? <p className="mt-3 text-[13px] text-mute">It moves to your backing track, so add one in Audio to see it dance.</p> : null}
+      </Section>
+      {eq.type !== 'none' ? (
+        <Section title="Adjust">
+          <div className="space-y-3">
+            {eq.type !== 'glow' ? <Segments label="Position" value={eq.position} options={[{ id: 'top', name: 'Top' }, { id: 'middle', name: 'Middle' }, { id: 'bottom', name: 'Bottom' }]} onChange={(position) => set({ position })} /> : null}
+            <Slider label="Size" min={0.4} max={1.8} step={0.05} value={eq.size} onChange={(size) => set({ size })} />
+            <Slider label="Strength" min={0.1} step={0.05} value={eq.opacity} onChange={(opacity) => set({ opacity })} />
+            <div className="flex items-center gap-3 text-[13px]">
+              <span className="w-[6.5rem] text-mute">Colour</span>
+              <Swatch label="" value={color} onChange={(value) => set({ color: value })} />
+              {eq.color ? <Button size="sm" variant="ghost" onClick={() => set({ color: '' })}>Match the look</Button> : <span className="text-mute">Matches the look</span>}
+            </div>
+          </div>
+        </Section>
+      ) : null}
+    </>
+  )
+}

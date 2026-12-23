@@ -1,10 +1,41 @@
 @import "tailwindcss";
 
-@custom-variant dark (&:where(.dark, .dark *));
-
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Be Vietnam Pro", ui-sans-serif, system-ui, sans-serif;
+  --color-ink: #131018;
+  --color-panel: #1b1722;
+  --color-raised: #272131;
+  --color-line: #3a3247;
+  --color-text: #f2eef6;
+  --color-mute: #aca3ba;
+  --color-ball: #ff5a48;
+  --color-ball-deep: #240703;
+  --color-lyric: #f6c453;
+  --color-scene: #4fc7b4;
+  --color-wave: #8f83a8;
 }
 
-html, body, #root { min-height: 100%; }
-body { margin: 0; }
+html, body, #root { height: 100%; }
+body { margin: 0; background: var(--color-ink); color: var(--color-text); -webkit-font-smoothing: antialiased; }
+
+@layer base {
+  button:not(:disabled), label:has(input[type="file"]), select { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--color-lyric); outline-offset: 2px; }
+  ::selection { background: var(--color-lyric); color: var(--color-ink); }
+  input[type="range"] { accent-color: var(--color-ball); }
+  * { scrollbar-color: var(--color-line) transparent; scrollbar-width: thin; }
+}
+
+/* The sign-in page sings its own headline. */
+@keyframes sing-fill { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.sing-word {
+  background: linear-gradient(90deg, var(--color-lyric) 50%, var(--color-text) 50%) 100% 0 / 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: sing-fill var(--len) linear var(--at) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sing-word { animation: none; background-position: 0 0; }
+  *, *::before, *::after { transition-duration: 0.01ms !important; }
+}

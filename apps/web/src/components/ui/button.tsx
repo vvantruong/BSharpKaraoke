@@ -4,20 +4,16 @@ import type { ButtonHTMLAttributes } from 'react'
 import { cn } from '@/lib/utils'
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-x-1.5 rounded-md text-sm font-semibold shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50 dark:shadow-none',
+  'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg font-semibold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-45',
   {
     variants: {
       variant: {
-        default: 'bg-indigo-600 text-white hover:bg-indigo-500 focus-visible:outline-indigo-600 dark:bg-indigo-500 dark:hover:bg-indigo-400 dark:focus-visible:outline-indigo-500',
-        outline: 'bg-white text-gray-900 inset-ring inset-ring-gray-300 hover:bg-gray-50 dark:bg-white/10 dark:text-white dark:inset-ring-white/5 dark:hover:bg-white/20',
-        ghost: 'text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/5',
-        danger: 'bg-red-600 text-white hover:bg-red-500 focus-visible:outline-red-600 dark:bg-red-500 dark:hover:bg-red-400',
+        default: 'bg-ball text-ball-deep enabled:hover:bg-[#ff7566]',
+        outline: 'bg-raised text-text enabled:hover:bg-line',
+        ghost: 'text-mute enabled:hover:bg-raised enabled:hover:text-text',
+        danger: 'text-[#ff9d92] enabled:hover:bg-ball/15',
       },
-      size: {
-        default: 'px-3 py-2',
-        sm: 'px-2.5 py-1.5',
-        lg: 'px-3.5 py-2.5',
-      },
+      size: { default: 'h-10 px-4 text-sm', sm: 'h-8 px-3 text-[13px]', icon: 'size-9' },
     },
     defaultVariants: { variant: 'default', size: 'default' },
   },
@@ -25,7 +21,7 @@ const buttonVariants = cva(
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & VariantProps<typeof buttonVariants> & { asChild?: boolean }
 
-export const Button = ({ className, variant, size, asChild, ...props }: ButtonProps) => {
+export const Button = ({ className, variant, size, asChild, type, ...props }: ButtonProps) => {
   const Comp = asChild ? Slot : 'button'
-  return <Comp className={cn(buttonVariants({ variant, size }), className)} {...props} />
+  return <Comp type={asChild ? undefined : type || 'button'} className={cn(buttonVariants({ variant, size }), className)} {...props} />
 }

@@ -1,12 +1,13 @@
+import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { api } from '@/lib/api'
 import { AdminPage } from '@/pages/AdminPage'
 import { AuthPage } from '@/pages/AuthPage'
-import { EditorPage } from '@/pages/EditorPage'
 import { ProfilePage } from '@/pages/ProfilePage'
 import { ProjectsPage } from '@/pages/ProjectsPage'
 import { Shell } from '@/pages/Shell'
+import { StudioPage } from '@/pages/StudioPage'
 
 type Me = { user: { id: string; name: string; email: string; role?: string } }
 
@@ -17,7 +18,7 @@ export const App = () => {
     retry: false,
   })
 
-  if (me.isLoading) return <div className="grid min-h-full place-items-center bg-gray-900 text-sm text-gray-400">Loading studio…</div>
+  if (me.isLoading) return <div className="grid h-full place-items-center text-sm text-mute">Opening the studio</div>
   if (!me.data?.user) {
     return (
       <Routes>
@@ -28,15 +29,14 @@ export const App = () => {
     )
   }
 
+  const shell = (page: ReactNode) => <Shell user={me.data.user}>{page}</Shell>
   return (
-    <Shell user={me.data.user}>
-      <Routes>
-        <Route path="/" element={<ProjectsPage />} />
-        <Route path="/projects/:id" element={<EditorPage />} />
-        <Route path="/profile" element={<ProfilePage user={me.data.user} />} />
-        <Route path="/admin" element={me.data.user.role === 'admin' ? <AdminPage /> : <Navigate to="/" replace />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </Shell>
+    <Routes>
+      <Route path="/" element={shell(<ProjectsPage />)} />
+      <Route path="/projects/:id" element={<StudioPage />} />
+      <Route path="/profile" element={shell(<ProfilePage user={me.data.user} />)} />
+      <Route path="/admin" element={me.data.user.role === 'admin' ? shell(<AdminPage />) : <Navigate to="/" replace />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   )
 }

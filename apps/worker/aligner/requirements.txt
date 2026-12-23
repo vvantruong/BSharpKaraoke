@@ -1,0 +1,8 @@
+# Python 3.12. Install with: npm run setup:aligner
+torch==2.16.0
+torchaudio==2.11.1
+numpy
+# Writes the lyrics down when none were supplied
+faster-whisper
+# Only needed for lyrics that are not written in Latin letters (Korean, Japanese, Chinese, Thai, Cyrillic...)
+uroman

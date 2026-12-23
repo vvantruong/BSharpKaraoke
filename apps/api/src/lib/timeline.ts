@@ -43,3 +43,9 @@ export const buildShots = (duration: number, plates: { id: string }[]): Shot[] =
   })
   return shots
 }
+
+/* Keep the edit when the song changes length: cuts stay put, the last picture fills the rest. */
+export const fitShots = (shots: Shot[], duration: number): Shot[] => {
+  const kept = shots.filter((shot) => shot.from < duration - 0.5)
+  return kept.map((shot, index) => ({ ...shot, to: index === kept.length - 1 ? duration : shot.to }))
+}

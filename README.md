@@ -1,6 +1,6 @@
 # BSharp Karaoke Studio
 
-Create karaoke music videos from an audio file, lyrics, and images or videos. Each project is compiled into an HTML canvas film that uses the SingAlong lyric engine.
+Create karaoke videos from audio stems, lyrics, and images or videos. The studio shows a live preview above a timeline, and everything on the timeline can be dragged.
 
 ## Local database
 
@@ -22,7 +22,15 @@ npm run db:migrate
 npm run db:seed
 ```
 
-PostgreSQL 17 must already be running on `localhost:5432`.
+PostgreSQL 17 and `ffmpeg` must be available. MP4 export uses Playwright's Chromium if it is installed, otherwise Google Chrome or Edge.
+
+For accurate lyric timing, set up the aligner once (needs [uv](https://docs.astral.sh/uv/); it downloads a few GB of models):
+
+```bash
+npm run setup:aligner
+```
+
+Without it, timing falls back to `whisper-cli`, which is rougher.
 
 ## Start frontend and backend
 
@@ -37,7 +45,7 @@ npm run dev:api
 
 Wait until it prints that it is listening on port `4000`.
 
-2. Start the background worker (needed for stem separation, lyric generation, Grok production, and MP4 export):
+2. Start the background worker (needed for stem separation, lyric timing, AI features, and MP4 export):
 
 ```bash
 cd /Users/VT2/development/BSharpKaraoke
@@ -93,13 +101,20 @@ pkill -f "@bsharp/worker"
 
 Docker Desktop can run the same stack later with `docker compose up --build`. Local Compose talks to host Postgres through `host.docker.internal`.
 
+## Making a video
+
+1. **Audio**: add a backing track and a vocal stem, or upload the mixed song and split it.
+2. **Lyrics**: paste them from anywhere. Chords, credits and timestamps are removed and each word is timed to the vocal. With no lyrics, the studio can listen and write them down.
+3. **Fix the words**: drag words between lines, drag lines to reorder, slide or trim words on the timeline, double-click to retype, or tap the timing in with the space bar.
+4. **Backgrounds**: drop in images and videos. "Arrange for me" cuts them to the song. Drag onto a scene to swap, drag a cut to move it.
+5. **Style** and **Equalizer**: seven looks, five lyric animations, seven equalizer effects, colours and fonts.
+6. **Export**: 1080p MP4 with the backing track as sound. You can keep editing while it renders.
+
 ## Notes
 
-- Open a project and follow the wizard: upload the vocal and instrumental stems, add pictures, paste lyrics if you have them, produce with Grok, then preview and export.
-- Put your xAI key in `.env` as `XAI_API_KEY`. Grok codes the karaoke music video from the chosen template and lyric style.
+- AI features need an xAI key in `.env` as `XAI_API_KEY`: reading messy lyric sheets and directing a custom film. Without it, built-in rules clean the lyrics and everything else works.
 - Each Grok call is recorded in the credit ledger. Users start with `DEFAULT_MONTHLY_CREDITS` (500). One credit equals `$0.01` of Grok spend, rounded up.
-- Step 1 requires a vocal stem and an instrumental stem. Preview and export play the instrumental. Lyric timing uses the vocal.
-- Lyric timing uses `whisper-cli` and `data/models/ggml-small.bin`.
-- Project JSON, lyrics, versions, and film code live in Postgres. Songs, stems, pictures, clips, and MP4 exports stay on disk under `data/users/.../projects/.../assets`.
-- After each save or rebuild, the studio compiles a static `karaoke.html` into the project folder and serves that file for preview.
-- Export uses Playwright + ffmpeg on the worker and writes an MP4.
+- Lyric timing uses forced alignment with Meta's MMS model (`apps/worker/aligner`). **Its weights are licensed CC-BY-NC 4.0, for non-commercial use only.** Replace the model before charging for this app.
+- Transcription uses Whisper large-v3.
+- Project settings, lyrics, versions, and film code live in Postgres. Songs, stems, pictures, clips, and exports stay on disk under `data/users/.../projects/...`.
+- The preview and the export draw with the same code in `packages/karaoke-runtime`, so they match.

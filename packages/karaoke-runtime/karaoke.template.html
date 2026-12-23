@@ -6,112 +6,123 @@
     <title>{{TITLE}} (Karaoke)</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600&family=Cormorant+Garamond:wght@500&family=Be+Vietnam+Pro:wght@600&family=IBM+Plex+Mono:wght@400&display=swap" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700&family=Be+Vietnam+Pro:wght@400;600&family=Cormorant+Garamond:wght@500&family=Dancing+Script:wght@600&family=IBM+Plex+Mono:wght@400&family=Oswald:wght@600&family=Playfair+Display:wght@600;700&display=swap" />
     <style>
       *{box-sizing:border-box}
-      html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;color:#efe4cf;font:14px/1.2 "Cormorant Garamond",Georgia,serif}
+      html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;color:#f2eef6;font:14px/1.2 "Be Vietnam Pro",system-ui,sans-serif}
       body{display:flex;flex-direction:column}
-      #bar{flex:0 0 auto;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;background:#16120d;border-bottom:1px solid #332a1f;z-index:5}
-      #bar button{background:#241d15;color:#efe4cf;border:1px solid #4d3f2c;border-radius:999px;padding:6px 14px;font:600 14px "Be Vietnam Pro",sans-serif;cursor:pointer}
-      #scrub{width:min(42vw,520px);accent-color:#e8c484}
-      #stage{position:relative;flex:1 1 auto;display:grid;place-items:center;min-height:0;background:#000}
-      #film{display:block;width:auto;height:auto;max-width:100%;max-height:100%;aspect-ratio:16/9;background:#000}
-      #playOverlay{display:none;position:absolute;inset:0;border:0;background:transparent;cursor:pointer}
-      body.preview #playOverlay{display:grid;place-items:center}
-      body.preview.playing #playOverlay{background:transparent}
-      body.preview #playOverlay span{display:grid;place-items:center;width:72px;height:72px;border-radius:999px;background:rgba(16,12,8,.72);border:1px solid #e8c484;color:#e8c484;font:600 15px "Be Vietnam Pro",sans-serif}
-      body.preview.playing #playOverlay span{opacity:0}
-      body.export #bar,body.preview #bExport{display:none}
-      body.preview #bar{padding:8px 12px}
+      #stage{flex:1 1 auto;display:grid;place-items:center;min-height:0}
+      #film{display:block;width:auto;height:auto;max-width:100%;max-height:100%;aspect-ratio:16/9}
+      #bar{flex:0 0 auto;display:flex;align-items:center;gap:12px;padding:10px 16px;background:#17141d}
+      #bar button{background:#ff5140;color:#1b0603;border:0;border-radius:8px;padding:8px 18px;font:600 14px "Be Vietnam Pro",sans-serif;cursor:pointer}
+      #scrub{flex:1;accent-color:#ff5140}
+      #time{font-variant-numeric:tabular-nums}
+      .bare #bar{display:none}
     </style>
   </head>
   <body>
-    <header id="bar">
-      <button id="bPlay" type="button">Play</button>
-      <input id="scrub" type="range" min="0" max="1" step="0.0417" value="0" aria-label="Scrub" />
+    <main id="stage"><canvas id="film" width="1920" height="1080"></canvas></main>
+    <footer id="bar">
+      <button id="play" type="button">Play</button>
+      <input id="scrub" type="range" min="0" max="1" step="0.0417" value="0" aria-label="Position" />
       <span id="time">0:00</span>
-      <button id="bExport" type="button">Export MP4</button>
-      <span id="xstatus" role="status"></span>
-    </header>
-    <main id="stage">
-      <canvas id="film" width="1920" height="1080"></canvas>
-      <button id="playOverlay" type="button" aria-label="Play preview"><span>Play</span></button>
-    </main>
+      <span id="status" role="status"></span>
+    </footer>
     <script src="./project-data.js"></script>
+    <script src="./spectrum.js"></script>
+    <script src="./equalizer.js"></script>
     <script src="./sing-along.js"></script>
+    <script src="./film-runtime.js"></script>
     <script src="./film.js"></script>
     <script>
-      const PROJECT = window.PROJECT
+      /* ?embed=1  the studio owns the sound and drives window.PLAYER
+         ?export=1 the worker steps window.__MOTION one frame at a time
+         otherwise a plain player page */
       const params = new URLSearchParams(location.search)
-      if (params.has('export')) document.body.classList.add('export')
-      if (params.has('preview')) document.body.classList.add('preview')
-      const audio = new Audio(PROJECT.audio)
+      const embed = params.has('embed')
+      const exporting = params.has('export')
+      if (embed || exporting) document.body.classList.add('bare')
+      let project = window.PROJECT
       let film = null
-      let playing = false
-      const ui = {
-        play: document.getElementById('bPlay'),
-        scrub: document.getElementById('scrub'),
-        time: document.getElementById('time'),
-        status: document.getElementById('xstatus'),
+      const $ = (id) => document.getElementById(id)
+
+      const overlay = (t) => {
+        if (!film.drawsEqualizer) window.KaraokeEq.draw(film.ctx || $('film').getContext('2d'), t, project)
       }
-      const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
-      const syncUi = (t) => {
-        ui.scrub.max = String(PROJECT.duration)
-        ui.scrub.value = String(t)
-        ui.time.textContent = `${fmt(t)} / ${fmt(PROJECT.duration)}`
+      /* Renders never overlap. Only the newest request waits. */
+      let busy = false
+      let queued = null
+      const paint = async (t) => {
+        if (busy) { queued = t; return }
+        busy = true
+        try {
+          await film.renderExact(t)
+          overlay(t)
+        } finally {
+          busy = false
+          if (queued !== null) { const next = queued; queued = null; await paint(next) }
+        }
       }
-      const seekTo = async (t) => {
-        audio.currentTime = t
-        await film.renderExact(t)
-        syncUi(t)
+      const live = (t) => {
+        if (busy) return
+        if (!film.renderLive) { paint(t); return }
+        film.renderLive(t)
+        overlay(t)
       }
-      const tick = async () => {
-        if (!playing) return
-        const t = audio.currentTime
-        await film.renderExact(t)
-        syncUi(t)
-        if (t >= PROJECT.duration) {
-          playing = false
-          ui.play.textContent = 'Play'
+
+      const startPlayer = () => {
+        const audio = new Audio(project.audio)
+        const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
+        const sync = (t) => { $('scrub').value = String(t); $('time').textContent = `${fmt(t)} / ${fmt(project.duration)}` }
+        $('scrub').max = String(project.duration)
+        const tick = () => {
+          if (audio.paused) return
+          live(audio.currentTime)
+          sync(audio.currentTime)
+          requestAnimationFrame(tick)
+        }
+        audio.onplay = () => { $('play').textContent = 'Pause'; tick() }
+        audio.onpause = () => { $('play').textContent = 'Play'; paint(audio.currentTime) }
+        $('play').onclick = () => (audio.paused ? audio.play().catch((error) => { $('status').textContent = error.message }) : audio.pause())
+        $('scrub').oninput = () => { audio.currentTime = Number($('scrub').value); paint(audio.currentTime); sync(audio.currentTime) }
+        sync(0)
+      }
+
+      const boot = async () => {
+        film = await window.KaraokeFilm.boot(project)
+        if (embed) {
+          window.PLAYER = {
+            live,
+            seek: paint,
+            missing: () => film.missing || [],
+            update: async (next) => {
+              project = next
+              if (film.update) await film.update(next)
+              else film = await window.KaraokeFilm.boot(next)
+            },
+            reloadSpectrum: () => new Promise((resolve) => {
+              const script = document.createElement('script')
+              script.src = `./spectrum.js?t=${Date.now()}`
+              script.onload = script.onerror = resolve
+              document.body.append(script)
+            }),
+          }
+          window.parent.postMessage({ type: 'player-ready' }, location.origin)
           return
         }
-        requestAnimationFrame(tick)
-      }
-      const setPlaying = async (next) => {
-        if (!film) return
-        if (!PROJECT.audio) { ui.status.textContent = 'Upload a song before previewing.'; return }
-        playing = next
-        ui.play.textContent = playing ? 'Pause' : 'Play'
-        document.body.classList.toggle('playing', playing)
-        document.querySelector('#playOverlay span').textContent = playing ? 'Pause' : 'Play'
-        if (playing) {
-          try { await audio.play(); tick() } catch (error) { playing = false; ui.play.textContent = 'Play'; document.body.classList.remove('playing'); ui.status.textContent = String(error) }
-        } else audio.pause()
-      }
-      document.getElementById('bPlay').onclick = () => setPlaying(!playing)
-      document.getElementById('playOverlay').onclick = () => setPlaying(!playing)
-      ui.scrub.oninput = () => seekTo(parseFloat(ui.scrub.value))
-      document.getElementById('bExport').onclick = () => {
-        ui.status.textContent = 'Use Export in the studio for a server MP4, or Shift-refresh after the worker finishes.'
-      }
-      const boot = async () => {
-        film = await window.KaraokeFilm.boot(PROJECT)
+        await paint(0)
+        if (!exporting) startPlayer()
         window.__MOTION = {
-          isReady: false,
-          fps: PROJECT.fps,
-          duration: PROJECT.duration,
-          width: PROJECT.width,
-          height: PROJECT.height,
-          renderFrame: async (index) => { await film.renderExact(index / PROJECT.fps); return true },
+          isReady: true,
+          missing: film.missing || [],
+          renderFrame: async (index) => { await paint(index / project.fps); return true },
         }
-        const poster = params.has('preview') ? Math.min(1.2, PROJECT.duration || 0) : 0
-        audio.currentTime = poster
-        await film.renderExact(poster)
-        syncUi(poster)
-        window.__MOTION.isReady = true
-        if (film.missing && film.missing.length) ui.status.textContent = `Missing ${film.missing.length} asset(s)`
       }
-      boot().catch((error) => { console.error(error); ui.status.textContent = String(error) })
+      boot().catch((error) => {
+        console.error(error)
+        $('status').textContent = String(error.message || error)
+        if (embed) window.parent.postMessage({ type: 'player-error', message: String(error.message || error) }, location.origin)
+      })
     </script>
   </body>
 </html>

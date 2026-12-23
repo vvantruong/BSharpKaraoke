@@ -1,79 +1,64 @@
-import { useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useState, type CSSProperties, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
-export const AuthPage = ({ mode }: { mode: 'login' | 'signup' }) => {
-  const navigate = useNavigate()
-  const [name, setName] = useState('')
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
+const headline = ['Drop', 'in', 'your', 'stems.', 'Watch', 'the', 'words', 'light', 'up.']
 
-  const handleSubmit = async (event: FormEvent) => {
+export const AuthPage = ({ mode }: { mode: 'login' | 'signup' }) => {
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const login = mode === 'login'
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setError('')
-    const url = mode === 'login' ? '/api/auth/sign-in/email' : '/api/auth/sign-up/email'
-    const body = mode === 'login' ? { email, password } : { name, email, password }
-    const response = await fetch(url, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
-    if (!response.ok) {
+    setBusy(true)
+    const values = Object.fromEntries(new FormData(event.currentTarget))
+    try {
+      const response = await fetch(login ? '/api/auth/sign-in/email' : '/api/auth/sign-up/email', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(values),
+      })
+      if (response.ok) { window.location.assign('/'); return }
       const data = await response.json().catch(() => ({}))
-      setError(data.message || data.error || 'Could not sign in')
-      return
+      setError(data.message || data.error || 'The studio server is not responding. Try again in a moment.')
+    } catch {
+      setError('The studio server is not responding. Try again in a moment.')
     }
-    navigate('/')
-    window.location.reload()
+    setBusy(false)
   }
 
   return (
-    <div className="flex min-h-full flex-col justify-center bg-gray-900 py-12 sm:px-6 lg:px-8">
-      <div className="sm:mx-auto sm:w-full sm:max-w-md">
-        <p className="text-center text-sm/6 font-semibold text-indigo-400">BSharp Karaoke</p>
-        <h2 className="mt-6 text-center text-2xl/9 font-bold tracking-tight text-white">
-          {mode === 'login' ? 'Sign in to your account' : 'Create your account'}
-        </h2>
+    <div className="grid min-h-full lg:grid-cols-[1.25fr_1fr]">
+      <div className="flex flex-col justify-between gap-12 px-6 pt-8 pb-10 sm:px-12 lg:py-12">
+        <p className="font-semibold">BSharp Karaoke</p>
+        <h1 key={mode} className="max-w-[11ch] text-5xl leading-[1.15] font-bold tracking-tight sm:text-7xl" aria-label={headline.join(' ')}>
+          {headline.map((word, i) => (
+            <span key={i} aria-hidden="true"><span className="sing-word" style={{ '--at': `${0.5 + i * 0.42}s`, '--len': '0.4s' } as CSSProperties}>{word}</span> </span>
+          ))}
+        </h1>
+        <p className="hidden max-w-md text-mute lg:block">Lyrics are matched to the voice word by word. Drag anything that feels off, pick a look, and export the video.</p>
       </div>
-
-      <div className="mt-10 sm:mx-auto sm:w-full sm:max-w-[480px]">
-        <div className="bg-gray-800/50 px-6 py-12 shadow-none outline -outline-offset-1 outline-white/10 sm:rounded-lg sm:px-12">
-          <form className="space-y-6" onSubmit={handleSubmit}>
-            {mode === 'signup' ? (
-              <div>
-                <label htmlFor="name" className="block text-sm/6 font-medium text-white">Display name</label>
-                <div className="mt-2">
-                  <Input id="name" name="name" value={name} onChange={(e) => setName(e.target.value)} required autoComplete="name" />
-                </div>
-              </div>
-            ) : null}
-            <div>
-              <label htmlFor="email" className="block text-sm/6 font-medium text-white">Email address</label>
-              <div className="mt-2">
-                <Input id="email" name="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
-              </div>
-            </div>
-            <div>
-              <label htmlFor="password" className="block text-sm/6 font-medium text-white">Password</label>
-              <div className="mt-2">
-                <Input id="password" name="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} />
-              </div>
-            </div>
-            {error ? <p className="text-sm/6 text-red-400">{error}</p> : null}
-            <Button className="flex w-full justify-center" type="submit">{mode === 'login' ? 'Sign in' : 'Sign up'}</Button>
-          </form>
-        </div>
-        <p className="mt-10 text-center text-sm/6 text-gray-400">
-          {mode === 'login' ? 'Need an account? ' : 'Already have an account? '}
-          {mode === 'login' ? (
-            <Link to="/signup" className="font-semibold text-indigo-400 hover:text-indigo-300">Create one</Link>
-          ) : (
-            <Link to="/login" className="font-semibold text-indigo-400 hover:text-indigo-300">Sign in</Link>
-          )}
-        </p>
+      <div className="flex items-start justify-center bg-panel px-6 py-10 sm:px-12 lg:items-center">
+        <form className="w-full max-w-sm space-y-5" onSubmit={submit}>
+          <h2 className="text-2xl font-semibold">{login ? 'Sign in' : 'Create your account'}</h2>
+          {!login ? <label className="block space-y-1.5 text-sm"><span>Your name</span><Input name="name" required autoComplete="name" /></label> : null}
+          <label className="block space-y-1.5 text-sm"><span>Email</span><Input name="email" type="email" required autoComplete="email" /></label>
+          <label className="block space-y-1.5 text-sm">
+            <span>Password</span>
+            <Input name="password" type="password" required minLength={8} autoComplete={login ? 'current-password' : 'new-password'} />
+            {!login ? <span className="block text-[13px] text-mute">At least 8 characters</span> : null}
+          </label>
+          {error ? <p role="alert" className="text-sm text-[#ff9d92]">{error}</p> : null}
+          <Button className="w-full" type="submit" disabled={busy}>{busy ? 'One moment' : login ? 'Sign in' : 'Create account'}</Button>
+          <p className="text-sm text-mute">
+            {login ? 'New here? ' : 'Already have an account? '}
+            <Link to={login ? '/signup' : '/login'} className="font-semibold text-lyric hover:underline">{login ? 'Create an account' : 'Sign in'}</Link>
+          </p>
+        </form>
       </div>
     </div>
   )

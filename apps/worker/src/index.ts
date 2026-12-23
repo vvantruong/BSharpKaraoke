@@ -1,12 +1,12 @@
 import path from 'node:path'
 import dotenv from 'dotenv'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import pg from 'pg'
 import { fileURLToPath } from 'node:url'
 import { jobs } from '../../api/src/db/schema.js'
-import { runAlign, runBuild, runExport, runSeparate, runTranscribe } from './pipeline.js'
-import { runProduce } from './produce.js'
+import { runAlign, runBuild, runExport, runParse, runSeparate, runTranscribe } from './pipeline.js'
+import { cleanSheet, runProduce } from './produce.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 dotenv.config({ path: path.join(root, '.env') })
@@ -29,16 +29,20 @@ const tick = async () => {
   try {
     if (job.type === 'separate') await runSeparate(db, job)
     else if (job.type === 'transcribe') await runTranscribe(db, job)
+    else if (job.type === 'parse') await runParse(db, job, (sheet) => cleanSheet(db, job, sheet))
     else if (job.type === 'align') await runAlign(db, job)
     else if (job.type === 'export') await runExport(db, job)
     else if (job.type === 'produce') await runProduce(db, job)
     else await runBuild(db, job)
-    await db.update(jobs).set({ status: 'done', progress: 1, updatedAt: new Date() }).where(eq(jobs.id, job.id))
+    await db.update(jobs).set({ status: 'done', progress: 1, updatedAt: new Date() }).where(and(eq(jobs.id, job.id), eq(jobs.status, 'running')))
   } catch (error) {
     console.error(error)
     await db.update(jobs).set({ status: 'error', error: String((error as Error).message || error), updatedAt: new Date() }).where(eq(jobs.id, job.id))
   }
 }
+
+// Jobs left running by a worker that was stopped would block the studio forever.
+await pool.query(`update jobs set status = 'error', error = 'The worker restarted. Try again.', updated_at = now() where status = 'running'`)
 
 console.log('BSharp worker started')
 setInterval(() => { tick().catch((error) => console.error(error)) }, 1000)

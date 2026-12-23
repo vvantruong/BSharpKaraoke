@@ -93,6 +93,7 @@ export const restoreFilmVersion = async (userId: string, projectId: string, vers
   if (row) {
     const doc = row.doc as ProjectDoc
     doc.produced = true
+    doc.filmSource = 'ai'
     doc.version = version
     await writeProjectDoc(userId, projectId, doc)
     if (row.filmJs) await writeFilmJs(userId, projectId, row.filmJs)
@@ -106,12 +107,14 @@ export const restoreFilmVersion = async (userId: string, projectId: string, vers
   try {
     const doc = JSON.parse(await fs.readFile(path.join(source, 'project.json'), 'utf8')) as ProjectDoc
     doc.produced = true
+    doc.filmSource = 'ai'
     doc.version = version
     await writeProjectDoc(userId, projectId, doc)
     return doc
   } catch {
     const doc = await readProjectDoc(userId, projectId)
     doc.produced = true
+    doc.filmSource = 'ai'
     doc.version = version
     await writeProjectDoc(userId, projectId, doc)
     return doc

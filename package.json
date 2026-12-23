@@ -6,7 +6,8 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "npm run dev --workspace=@bsharp/api --workspace=@bsharp/worker --workspace=@bsharp/web",
+    "dev": "npm run dev:api & npm run dev:worker & npm run dev:web & wait",
+    "setup:aligner": "uv venv --allow-existing --python 3.12 data/aligner-venv && uv pip install --python data/aligner-venv/bin/python -r apps/worker/aligner/requirements.txt",
     "dev:api": "npm run dev --workspace=@bsharp/api",
     "dev:web": "npm run dev --workspace=@bsharp/web",
     "dev:worker": "npm run dev --workspace=@bsharp/worker",

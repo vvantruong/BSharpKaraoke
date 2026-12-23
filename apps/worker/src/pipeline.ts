@@ -1,14 +1,16 @@
+import { once } from 'node:events'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { and, eq } from 'drizzle-orm'
-import type { ProjectDoc, Shot } from '@bsharp/shared'
+import { spawn } from 'node:child_process'
+import type { LyricLine, ProjectDoc, Shot } from '@bsharp/shared'
 import { assets, jobs, lyricDocs, projects } from '../../api/src/db/schema.js'
 import { compileProject } from '../../api/src/lib/compile.js'
 import { newId } from '../../api/src/lib/ids.js'
-import { alignLyricsToWords, draftTimings, linesFromHeardWords, lyricsToText, parseLyricText, type TimedWord } from '../../api/src/lib/lyrics.js'
+import { alignLyricsToWords, draftTimings, linesFromHeardWords, lyricsToText, phraseLines, type TimedWord } from '../../api/src/lib/lyrics.js'
 import { projectDir, readProjectDoc, writeProjectDoc } from '../../api/src/lib/project-fs.js'
-import { buildShots } from '../../api/src/lib/timeline.js'
-import { demucsCli, ensureWhisperModel, probeDuration, run } from './tools.js'
+import { buildShots, fitShots } from '../../api/src/lib/timeline.js'
+import { demucsCli, ensureWhisperModel, hasAligner, probeDuration, run, runAligner } from './tools.js'
 
 type Db = {
   select: any
@@ -129,12 +131,16 @@ export const runSeparate = async (db: Db, job: JobRow) => {
       originalName: stem.originalName,
     })
   }
-  doc.originalAudio = doc.originalAudio || doc.audio
-  doc.vocalStem = vocalRel
-  doc.instrumentalStem = instrumentalRel
-  doc.audio = instrumentalRel
-  doc.duration = (await probeDuration(path.join(dir, instrumentalRel))) || doc.duration
-  await writeProjectDoc(project.ownerId, project.id, doc)
+  await fs.rm(path.join(dir, 'lyrics/heard.json'), { force: true })
+  // The studio may have saved edits while this ran, so start from the current project.
+  const latest = await readProjectDoc(project.ownerId, project.id)
+  latest.originalAudio = latest.originalAudio || latest.audio
+  latest.vocalStem = vocalRel
+  latest.instrumentalStem = instrumentalRel
+  latest.audio = instrumentalRel
+  latest.duration = (await probeDuration(path.join(dir, instrumentalRel))) || latest.duration
+  latest.shots = fitShots(latest.shots, latest.duration)
+  await writeProjectDoc(project.ownerId, project.id, latest)
   await compileProject(project.ownerId, project.id)
 }
 
@@ -163,37 +169,85 @@ const transcribeVocal = async (db: Db, job: JobRow, project: typeof projects.$in
   return heard
 }
 
+const vocalPath = async (db: Db, project: typeof projects.$inferSelect, doc: ProjectDoc) => {
+  const dir = projectDir(project.ownerId, project.id)
+  return doc.vocalStem ? path.join(dir, doc.vocalStem) : originalSongPath(db, project, doc)
+}
+
+/* Match known words to the vocal. MMS forced alignment when installed, Whisper guesses otherwise. */
+const syncLines = async (db: Db, job: JobRow, project: typeof projects.$inferSelect, doc: ProjectDoc, lines: LyricLine[], from: number) => {
+  if (hasAligner()) {
+    const result = await runAligner<{ lines: { fs: number; fe: number; score: number }[][] }>('align.py', {
+      audio: await vocalPath(db, project, doc),
+      lines: lines.map((line) => line.w.map((word) => word.w)),
+    }, (value) => { setProgress(db, job.id, from + value * (0.97 - from)).catch(() => undefined) })
+    return lines.map((line, li) => ({
+      ...line,
+      w: line.w.map((word, wi) => {
+        const { fs: start, fe: end, score } = result.lines[li][wi]
+        return { w: word.w, fs: start, fe: end, q: score }
+      }),
+    }))
+  }
+  let heard: TimedWord[] = []
+  const cache = path.join(projectDir(project.ownerId, project.id), 'lyrics/heard.json')
+  try {
+    heard = JSON.parse(await fs.readFile(cache, 'utf8')) as TimedWord[]
+  } catch {
+    heard = await transcribeVocal(db, job, project, doc)
+  }
+  return alignLyricsToWords(lines, heard, doc.duration || 180)
+}
+
+const storeLyrics = async (db: Db, project: typeof projects.$inferSelect, lyrics: LyricLine[], source: string) => {
+  const latest = await readProjectDoc(project.ownerId, project.id)
+  latest.lyrics = lyrics
+  await saveLyrics(db, project, latest, source)
+  await compileProject(project.ownerId, project.id)
+}
+
+/* Listen to the vocal and write the words down, then sync them. */
 export const runTranscribe = async (db: Db, job: JobRow) => {
   const project = await loadProject(db, job.projectId)
   const doc = await readProjectDoc(project.ownerId, project.id)
-  const heard = await transcribeVocal(db, job, project, doc)
-  doc.lyrics = linesFromHeardWords(heard)
-  if (!doc.lyrics.length) throw new Error('No lyrics were heard on the vocal stem')
-  await saveLyrics(db, project, doc, 'generated')
-  await compileProject(project.ownerId, project.id)
+  let lines: LyricLine[] = []
+  if (hasAligner()) {
+    const result = await runAligner<{ words: string[] }>('transcribe.py', {
+      audio: await vocalPath(db, project, doc),
+      language: doc.language,
+    }, (value) => { setProgress(db, job.id, value * 0.8).catch(() => undefined) })
+    if (result.words.length) {
+      const whole = { text: result.words.join(' '), w: result.words.map((w) => ({ w, fs: 0, fe: 0 })) }
+      lines = phraseLines((await syncLines(db, job, project, doc, [whole], 0.8)).flatMap((line) => line.w))
+    }
+  } else {
+    lines = linesFromHeardWords(await transcribeVocal(db, job, project, doc))
+  }
+  if (!lines.length) throw new Error('No singing was heard on the vocal stem')
+  await storeLyrics(db, project, lines, 'generated')
 }
 
 export const runAlign = async (db: Db, job: JobRow) => {
   const project = await loadProject(db, job.projectId)
+  const doc = await readProjectDoc(project.ownerId, project.id)
+  if (!doc.lyrics.length) throw new Error('Add lyrics before syncing')
+  await storeLyrics(db, project, await syncLines(db, job, project, doc, doc.lyrics, 0), 'aligned')
+}
+
+/* A pasted lyric sheet: the AI tidies it when asked, then every word is matched to the vocal. */
+export const runParse = async (db: Db, job: JobRow, clean: (sheet: string) => Promise<{ text: string; chorus: boolean }[]>) => {
+  const project = await loadProject(db, job.projectId)
   const dir = projectDir(project.ownerId, project.id)
   const doc = await readProjectDoc(project.ownerId, project.id)
-  if (!doc.lyrics.length) {
-    try {
-      const text = await fs.readFile(path.join(dir, 'lyrics/source.txt'), 'utf8')
-      doc.lyrics = draftTimings(parseLyricText(text), doc.duration || 180)
-    } catch {
-      throw new Error('Add lyrics before aligning')
-    }
+  const { ai } = JSON.parse(await fs.readFile(path.join(dir, 'lyrics/parse.json'), 'utf8')) as { ai: boolean }
+  let lines = doc.lyrics
+  if (ai) {
+    const cleaned = await clean(await fs.readFile(path.join(dir, 'lyrics/raw.txt'), 'utf8'))
+    lines = draftTimings(cleaned.map((line) => line.text), doc.duration || 180).map((line, index) => ({ ...line, chorus: cleaned[index].chorus }))
+    await storeLyrics(db, project, lines, 'parsed')
+    await setProgress(db, job.id, 0.5)
   }
-  let heard: TimedWord[] = []
-  try {
-    heard = JSON.parse(await fs.readFile(path.join(dir, 'lyrics/heard.json'), 'utf8')) as TimedWord[]
-  } catch {
-    heard = await transcribeVocal(db, job, project, doc)
-  }
-  doc.lyrics = alignLyricsToWords(doc.lyrics, heard, doc.duration || 180)
-  await saveLyrics(db, project, doc, 'aligned')
-  await compileProject(project.ownerId, project.id)
+  if (doc.vocalStem) await storeLyrics(db, project, await syncLines(db, job, project, doc, lines, ai ? 0.5 : 0), 'aligned')
 }
 
 const keepAssignedShots = (current: Shot[], duration: number, plates: { id: string }[]) => {
@@ -238,33 +292,101 @@ export const runBuild = async (db: Db, job: JobRow) => {
   await compileProject(project.ownerId, project.id)
 }
 
+const EXPORT_BROWSER = ['--allow-file-access-from-files']
+
+/* Playwright's own Chromium when it is installed, otherwise the Chrome or Edge already on this computer. */
+const launchBrowser = async () => {
+  const { chromium } = await import('playwright')
+  for (const channel of [undefined, 'chrome', 'msedge']) {
+    try {
+      return await chromium.launch({ headless: true, args: EXPORT_BROWSER, channel })
+    } catch (error) {
+      if (!/Executable doesn't exist|is not found at|distribution/i.test(String(error))) throw error
+    }
+  }
+  throw new Error('Export needs a browser. Install Google Chrome, or run: npx playwright install chromium')
+}
+
+/* Playwright's Chromium cannot decode MP4, so clips become VP8 with every frame seekable. Kept for the next export. */
+const prepareClips = async (dir: string, clips: { id: string; relPath: string }[]) => {
+  const proxies: Record<string, string> = {}
+  for (const clip of clips) {
+    const rel = `${clip.relPath}.export.webm`
+    const target = path.join(dir, rel)
+    const ready = await fs.stat(target).then(() => true, () => false)
+    if (!ready) {
+      const partial = `${target}.part.webm`
+      await run('ffmpeg', [
+        '-y', '-i', path.join(dir, clip.relPath), '-an',
+        '-vf', "scale='min(1920,iw)':-2", '-c:v', 'libvpx', '-b:v', '10M', '-g', '8', '-deadline', 'realtime', '-cpu-used', '6', partial,
+      ])
+      await fs.rename(partial, target)
+    }
+    proxies[clip.id] = rel
+  }
+  return proxies
+}
+
+export const openFilm = async (projectId: string, db: Db, dir: string) => {
+  const media = await db.select().from(assets).where(eq(assets.projectId, projectId)) as (typeof assets.$inferSelect)[]
+  const proxies = await prepareClips(dir, media.filter((item) => item.kind === 'clip'))
+  const browser = await launchBrowser()
+  try {
+    const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } })
+    await page.addInitScript((value) => { Object.assign(window, { CLIP_PROXIES: value }) }, proxies)
+    await page.goto(`file://${path.join(dir, 'karaoke.html')}?export=1`)
+    await page.waitForFunction(() => (window as unknown as { __MOTION?: { isReady?: boolean } }).__MOTION?.isReady, null, { timeout: 60000 })
+    return { browser, page }
+  } catch (error) {
+    await browser.close()
+    throw error
+  }
+}
+
 export const runExport = async (db: Db, job: JobRow) => {
   const project = await loadProject(db, job.projectId)
   await compileProject(project.ownerId, project.id)
   const dir = projectDir(project.ownerId, project.id)
   const doc = await readProjectDoc(project.ownerId, project.id)
-  const playback = doc.instrumentalStem || doc.audio
-  const out = path.join(dir, 'exports', `${job.id}.mp4`)
+  if (!doc.audio) throw new Error('Add a backing track first')
+  const rel = `exports/${job.id}.mp4`
+  const partial = path.join(dir, 'exports', `${job.id}.part.mp4`)
   const frames = Math.max(1, Math.round(doc.duration * doc.fps))
-  const { chromium } = await import('playwright')
-  const browser = await chromium.launch({ headless: true })
-  const page = await browser.newPage({ viewport: { width: doc.width, height: doc.height } })
-  const htmlPath = path.join(dir, 'karaoke.html')
-  await page.goto(`file://${htmlPath}?export=1`)
-  await page.waitForFunction(() => (window as unknown as { __MOTION?: { isReady?: boolean } }).__MOTION?.isReady)
-  const frameDir = path.join(dir, 'exports', job.id)
-  await fs.mkdir(frameDir, { recursive: true })
-  for (let i = 0; i < frames; i += 1) {
-    await page.evaluate(async (index) => {
-      await (window as unknown as { __MOTION: { renderFrame: (n: number) => Promise<boolean> } }).__MOTION.renderFrame(index)
-    }, i)
-    await page.locator('#film').screenshot({ path: path.join(frameDir, `${String(i).padStart(6, '0')}.jpg`), type: 'jpeg', quality: 90 })
-    if (i % 12 === 0) await setProgress(db, job.id, i / frames)
+  const { browser, page } = await openFilm(project.id, db, dir)
+  const encoder = spawn('ffmpeg', [
+    '-v', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(doc.fps), '-i', '-',
+    '-i', path.join(dir, doc.audio), '-map', '0:v', '-map', '1:a',
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p',
+    '-c:a', 'aac', '-b:a', '256k', '-t', String(doc.duration), '-movflags', '+faststart', partial,
+  ], { stdio: ['pipe', 'ignore', 'pipe'] })
+  let complaint = ''
+  encoder.stderr.on('data', (chunk) => { complaint += chunk })
+  encoder.stdin.on('error', () => undefined)
+  const finished = new Promise<number | null>((resolve, reject) => { encoder.on('close', resolve); encoder.on('error', reject) })
+  try {
+    for (let i = 0; i < frames; i += 1) {
+      const frame = await page.evaluate(async (index) => {
+        await (window as unknown as { __MOTION: { renderFrame: (n: number) => Promise<boolean> } }).__MOTION.renderFrame(index)
+        return (document.getElementById('film') as HTMLCanvasElement).toDataURL('image/jpeg', 0.93).slice(23)
+      }, i)
+      if (encoder.exitCode !== null) break
+      if (!encoder.stdin.write(Buffer.from(frame, 'base64'))) await Promise.race([once(encoder.stdin, 'drain'), finished]).catch(() => undefined)
+      if (i % 24 === 0) {
+        const [current] = await db.select({ status: jobs.status }).from(jobs).where(eq(jobs.id, job.id)).limit(1)
+        if (current?.status === 'cancelled') {
+          encoder.kill('SIGKILL')
+          await finished.catch(() => null)
+          await fs.rm(partial, { force: true })
+          return
+        }
+        await setProgress(db, job.id, (i / frames) * 0.98)
+      }
+    }
+    encoder.stdin.end()
+    if (await finished !== 0) throw new Error(complaint.trim().split('\n').pop() || 'The video encoder stopped')
+    await fs.rename(partial, path.join(dir, rel))
+    await db.update(jobs).set({ resultPath: rel }).where(eq(jobs.id, job.id))
+  } finally {
+    await browser.close()
   }
-  await browser.close()
-  await run('ffmpeg', [
-    '-y', '-framerate', String(doc.fps), '-i', path.join(frameDir, '%06d.jpg'),
-    '-i', path.join(dir, playback), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', out,
-  ])
-  await db.update(jobs).set({ resultPath: `exports/${job.id}.mp4` }).where(eq(jobs.id, job.id))
 }
