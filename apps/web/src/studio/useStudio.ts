@@ -1,11 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { defaultBackdrop, defaultBar, defaultEqualizer, defaultPalette, defaultWatermark, withVersion, type DocPatch, type EditableKey, type JobType, type ProjectDoc, type SongVersion } from '@bsharp/shared'
+import { defaultBackdrop, defaultBar, defaultEqualizer, defaultPalette, defaultWatermark, withVersion, type DocPatch, type EditableKey, type ExportFormatId, type ExportParams, type JobType, type ProjectDoc, type SongVersion } from '@bsharp/shared'
 import { api, upload } from '@/lib/api'
 import { autoScenes } from './scenes'
 
 export type Asset = { id: string; kind: string; relPath: string; originalName: string; durationMs: number | null }
-export type Job = { id: string; type: JobType; status: string; progress: number; error?: string | null; resultPath?: string | null; params?: { versionId?: string } | null; creditsUsed?: number; createdAt: string; updatedAt: string }
+export type Job = { id: string; type: JobType; status: string; progress: number; error?: string | null; resultPath?: string | null; params?: ExportParams | null; creditsUsed?: number; createdAt: string; updatedAt: string }
 type ProjectResponse = { project: { id: string; revision: number }; doc: ProjectDoc; assets: Asset[]; jobs: Job[]; versions: SongVersion[] }
 export type Role = 'vocal' | 'instrumental' | 'song' | 'media' | 'logo'
 export type Upload = { key: string; name: string; role: Role; ratio: number }
@@ -19,6 +19,7 @@ const withDefaults = (doc: ProjectDoc): ProjectDoc => ({
   lyricStyle: doc.lyricStyle || 'bounce-ball',
   lyricFont: doc.lyricFont || 'sans',
   lyricScale: doc.lyricScale || 1,
+  lyricPosition: doc.lyricPosition || 'bottom',
   lyricDust: doc.lyricDust || 'dust',
   leadIn: doc.leadIn || 'bar',
   equalizer: { ...defaultEqualizer, ...doc.equalizer },
@@ -29,6 +30,8 @@ const withDefaults = (doc: ProjectDoc): ProjectDoc => ({
   // A bar without a name never had the flame, so songs from before keep it that way.
   bar: { ...defaultBar, ...(doc.brand ? {} : { mascot: 'none' as const }), ...doc.bar },
   palette: { ...defaultPalette, ...doc.palette },
+  hideTitle: Boolean(doc.hideTitle),
+  titleTime: doc.titleTime || null,
   filmSource: doc.filmSource || (doc.produced ? 'ai' : 'studio'),
 })
 
@@ -141,7 +144,7 @@ export const useStudio = (id: string) => {
     if (!target || !current) return
     to.current.push(current)
     lastMerge.current = { key: '', at: 0 }
-    const editable = ['title', 'artist', 'subtitle', 'credits', 'language', 'templateId', 'lyricStyle', 'lyricFont', 'lyricScale', 'lyricDust', 'leadIn', 'equalizer', 'instructions', 'brand', 'bar', 'watermark', 'backdrop', 'palette', 'shots', 'lyrics'] as const
+    const editable = ['title', 'artist', 'subtitle', 'credits', 'language', 'templateId', 'lyricStyle', 'lyricFont', 'lyricScale', 'lyricPosition', 'lyricDust', 'leadIn', 'equalizer', 'instructions', 'brand', 'bar', 'watermark', 'backdrop', 'palette', 'hideTitle', 'titleTime', 'shots', 'lyrics'] as const
     const next = { ...current }
     editable.forEach((key) => {
       if (target[key] === current[key]) return
@@ -180,6 +183,22 @@ export const useStudio = (id: string) => {
     if (alive.current) adopt(data)
   }, [adopt, id])
 
+  /* Restyle this song with a style template, as one undo step. */
+  const applyTemplate = useCallback(async (styleTemplateId: string) => {
+    if (openId.current) return
+    await flush()
+    const before = docRef.current
+    const { name, logoMissing } = await api<{ name: string; logoMissing: boolean }>(`/api/projects/${id}/apply-template`, { method: 'POST', body: JSON.stringify({ styleTemplateId }) })
+    if (before) {
+      past.current = [...past.current.slice(-99), before]
+      future.current = []
+      lastMerge.current = { key: '', at: 0 }
+      countHistory()
+    }
+    await reload()
+    say(logoMissing ? `This song now has the style ${name}. The saved logo could not be found, so the logo did not change.` : `This song now has the style ${name}`)
+  }, [flush, id, reload, say])
+
   const watching = useRef(new Set<string>())
   const watch = useCallback((jobId: string) => {
     if (watching.current.has(jobId)) return
@@ -212,10 +231,10 @@ export const useStudio = (id: string) => {
     poll()
   }, [id, queryClient, reload, say])
 
-  const startJob = useCallback(async (type: JobType, version = '') => {
+  const startJob = useCallback(async (type: JobType, version = '', format?: ExportFormatId, fast = false) => {
     try {
       await flush()
-      const { jobId } = await api<{ jobId: string }>(`/api/projects/${id}/jobs/${type}`, { method: 'POST', ...(version ? { body: JSON.stringify({ versionId: version }) } : {}) })
+      const { jobId } = await api<{ jobId: string }>(`/api/projects/${id}/jobs/${type}`, { method: 'POST', ...(version || format ? { body: JSON.stringify({ versionId: version || undefined, format, fast: fast || undefined }) } : {}) })
       watch(jobId)
     } catch (error) {
       say((error as Error).message, true)
@@ -260,10 +279,11 @@ export const useStudio = (id: string) => {
       }
       setUploads((list) => list.filter((item) => item.key !== key))
     }
-    // Nothing arranged yet, so put the whole set to work instead of only the first picture.
+    // Nothing arranged yet, so put the whole set to work instead of only the first picture. Empty space next to a picture means the user placed it.
     const now = docRef.current
-    if (role === 'media' && now && new Set(now.shots.map((shot) => shot.plate).filter(Boolean)).size < 2 && assetsRef.current.length > 1) {
-      const shots = autoScenes(assetsRef.current.map((asset) => asset.id), now.lyrics, now.duration, now.shots.find((shot) => shot.kind === 'title'))
+    const placed = now?.shots.some((shot) => shot.plate) && now.shots.some((shot) => !shot.plate)
+    if (role === 'media' && now && !placed && new Set(now.shots.map((shot) => shot.plate).filter(Boolean)).size < 2 && assetsRef.current.length > 1) {
+      const shots = autoScenes(assetsRef.current.map((asset) => asset.id), now.lyrics, now.duration)
       if (shots.length) change({ shots })
     }
     return added
@@ -369,7 +389,7 @@ export const useStudio = (id: string) => {
     logos: assets.filter((asset) => asset.kind === 'logo'),
     url: (relPath: string) => `/media/${id}/${relPath}`,
     dismiss: () => setNotice(null),
-    say, change, flush, undo, redo, reload, startJob, cancelJob, parseLyrics, addFiles, removeAsset,
+    say, change, flush, undo, redo, reload, applyTemplate, startJob, cancelJob, parseLyrics, addFiles, removeAsset,
     openVersion, addVersion, renameVersion, confirmVersion, removeVersion,
   }
 }

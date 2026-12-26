@@ -180,6 +180,30 @@ create table if not exists song_versions (
   created_at timestamptz not null default now()
 );
 create index if not exists song_versions_project_id_idx on song_versions(project_id);
+create table if not exists song_defaults (
+  user_id text primary key references "user"(id) on delete cascade,
+  style jsonb not null,
+  logo_file text,
+  logo_name text,
+  updated_at timestamptz not null default now()
+);
+create table if not exists style_templates (
+  id text primary key,
+  user_id text not null references "user"(id) on delete cascade,
+  name text not null,
+  style jsonb not null,
+  logo_file text,
+  logo_name text,
+  is_default boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create unique index if not exists style_templates_user_name_idx on style_templates(user_id, lower(name));
+create unique index if not exists style_templates_user_default_idx on style_templates(user_id) where is_default;
+-- There used to be one saved style per account. It becomes the first template, and song_defaults stays empty.
+with moved as (delete from song_defaults returning *)
+insert into style_templates (id, user_id, name, style, logo_file, logo_name, is_default, created_at, updated_at)
+select gen_random_uuid()::text, user_id, 'My style', style, logo_file, logo_name, true, updated_at, updated_at from moved;
 `
 
 const backfillProjectDocs = async () => {

@@ -1,4 +1,4 @@
-import type { DocPatch, JobType, ProjectDoc, SongVersion } from '@bsharp/shared'
+import type { DocPatch, JobType, ProjectDoc, SongVersion, StyleTemplate } from '@bsharp/shared'
 import { env } from './env.js'
 
 export type Asset = { id: string; kind: string; originalName: string; durationMs: number | null }
@@ -21,14 +21,16 @@ export const studioFor = (key: string) => {
   const at = (id: string) => `/api/projects/${encodeURIComponent(id)}`
   return {
     songs: () => call<{ projects: { id: string; title: string; artist: string; durationMs: number; lines: number; exported: boolean; versions: number; updatedAt: string }[] }>('GET', '/api/projects'),
-    create: (title: string, artist: string, mediaFolder?: string) => call<{ id: string }>('POST', '/api/projects', { title, artist, mediaFolder }),
+    create: (title: string, artist: string, mediaFolder?: string, styleTemplateId?: string) => call<{ id: string; styleTemplate: string | null }>('POST', '/api/projects', { title, artist, mediaFolder, styleTemplateId }),
+    templates: async () => (await call<{ templates: StyleTemplate[] }>('GET', '/api/style-templates')).templates,
+    applyTemplate: (id: string, revision: number, styleTemplateId?: string) => call<{ name: string; revision: number; logoMissing: boolean }>('POST', `${at(id)}/apply-template`, { revision, styleTemplateId }),
     media: () => call<Record<string, unknown>>('GET', '/api/media'),
     mediaText: (path: string) => call<{ text: string }>('POST', '/api/media/text', { path }),
     addMedia: (id: string, path: string, role: string, versionId?: string) => call<{ id: string }>('POST', `${at(id)}/media`, { path, role, versionId }),
     song: (id: string) => call<Song>('GET', at(id)),
     save: (id: string, revision: number, patch: DocPatch) => call<{ revision: number }>('PATCH', at(id), { ...patch, revision }),
     lyrics: (id: string, revision: number, text: string) => call<{ jobId: string | null; revision: number; lyrics: ProjectDoc['lyrics'] }>('POST', `${at(id)}/lyrics/parse`, { text, revision }),
-    start: (id: string, type: JobType, body: { revision?: number; times?: number[]; versionId?: string } = {}) => call<{ jobId: string }>('POST', `${at(id)}/jobs/${type}`, body),
+    start: (id: string, type: JobType, body: { revision?: number; times?: number[]; versionId?: string; format?: string } = {}) => call<{ jobId: string }>('POST', `${at(id)}/jobs/${type}`, body),
     job: async (id: string) => (await call<{ job: Job }>('GET', `/api/jobs/${encodeURIComponent(id)}`)).job,
     uploadLink: (id: string, filename: string, role: string, versionId?: string) => call<Links>('POST', `${at(id)}/links`, { filename, role, versionId }),
     audioLink: (id: string, audio: 'vocal' | 'instrumental') => call<Links & { bytes: number; seconds: number }>('POST', `${at(id)}/links`, { audio }),

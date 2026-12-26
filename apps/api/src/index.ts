@@ -18,8 +18,9 @@ import { newId, slugify } from './lib/ids.js'
 import { lyricsToText, parseLyricSheet, timeSheet } from './lib/lyrics.js'
 import { readPeaks, writeSpectrum, PEAK_RATE } from './lib/audio-analysis.js'
 import { applyPatch, parsePatch } from './lib/doc-patch.js'
-import { jobTypes, type JobType, type ProjectDoc } from '@bsharp/shared'
-import { blankDoc, editProjectDoc, ensureProjectDir, projectDir, readProjectDoc, readRevision, RevisionConflict, writeProjectDoc } from './lib/project-fs.js'
+import { exportFormatIds, jobTypes, type ExportFormatId, type ExportParams, type JobType, type ProjectDoc } from '@bsharp/shared'
+import { blankDoc, editProjectDoc, ensureProjectDir, mediaReady, projectDir, readProjectDoc, readRevision, removeProjectFiles, RevisionConflict, writeProjectDoc } from './lib/project-fs.js'
+import { applyTemplate, changeTemplate, createTemplate, deleteTemplate, listTemplates, startWithTemplate, updateTemplate } from './lib/style-templates.js'
 import { requireAdmin, requireUser } from './lib/session.js'
 import { agentRoutes } from './agent-routes.js'
 import { HttpError } from './lib/errors.js'
@@ -144,9 +145,11 @@ app.get('/api/projects', { config: { agent: true } }, async (request, reply) => 
 app.post('/api/projects', { config: { agent: true } }, async (request, reply) => {
   const session = await requireUser(request, reply)
   if (!session) return
-  const body = (request.body || {}) as { title?: string; artist?: string; mediaFolder?: string }
+  const body = (request.body || {}) as { title?: string; artist?: string; mediaFolder?: string; styleTemplateId?: string }
   const title = (body.title || '').trim().slice(0, 200) || 'Untitled karaoke'
   const artist = (body.artist || '').trim().slice(0, 200)
+  const doc = blankDoc(title, artist, 'auto')
+  const template = await startWithTemplate(session.user.id, doc, typeof body.styleTemplateId === 'string' ? body.styleTemplateId : undefined)
   const id = newId()
   const slug = `${slugify(title)}-${id.slice(0, 8)}`
   await db.insert(projects).values({ id, ownerId: session.user.id, title, artist, slug, language: 'auto' })
@@ -156,9 +159,63 @@ app.post('/api/projects', { config: { agent: true } }, async (request, reply) =>
     await db.delete(projects).where(eq(projects.id, id))
     throw error
   }
-  await writeProjectDoc(session.user.id, id, blankDoc(title, artist, 'auto'))
+  await writeProjectDoc(session.user.id, id, doc)
+  // A lost logo file should not stop a new song.
+  await template?.addLogo(id).catch((error) => request.log.error(error, 'The logo of the style template was not added'))
   await compileProject(session.user.id, id)
-  return { id, slug }
+  return { id, slug, styleTemplate: template?.name || null }
+})
+
+app.get('/api/style-templates', { config: { agent: true } }, async (request, reply) => {
+  const session = await requireUser(request, reply)
+  if (!session) return
+  return { templates: await listTemplates(session.user.id) }
+})
+
+/* A template's style always comes from a song. */
+const sourceSong = async (session: { user: { id: string; role?: string | null } }, body: unknown) => {
+  const row = await loadOwnedProject(session.user.id, String((body as { projectId?: unknown } | null)?.projectId || ''), isAdminUser(session))
+  if (!row) throw new HttpError(404, 'Project not found')
+  return row
+}
+
+app.post('/api/style-templates', async (request, reply) => {
+  const session = await requireUser(request, reply)
+  if (!session) return
+  const id = await createTemplate(session.user.id, (request.body as { name?: unknown } | null)?.name, await sourceSong(session, request.body))
+  return { id, templates: await listTemplates(session.user.id) }
+})
+
+app.put('/api/style-templates/:id/style', async (request, reply) => {
+  const session = await requireUser(request, reply)
+  if (!session) return
+  await updateTemplate(session.user.id, (request.params as { id: string }).id, await sourceSong(session, request.body))
+  return { templates: await listTemplates(session.user.id) }
+})
+
+app.patch('/api/style-templates/:id', async (request, reply) => {
+  const session = await requireUser(request, reply)
+  if (!session) return
+  await changeTemplate(session.user.id, (request.params as { id: string }).id, (request.body || {}) as { name?: unknown; isDefault?: unknown })
+  return { templates: await listTemplates(session.user.id) }
+})
+
+app.delete('/api/style-templates/:id', async (request, reply) => {
+  const session = await requireUser(request, reply)
+  if (!session) return
+  await deleteTemplate(session.user.id, (request.params as { id: string }).id)
+  return { templates: await listTemplates(session.user.id) }
+})
+
+app.post('/api/projects/:id/apply-template', { config: { agent: true } }, async (request, reply) => {
+  const session = await requireUser(request, reply)
+  if (!session) return
+  const row = await loadOwnedProject(session.user.id, (request.params as { id: string }).id, isAdminUser(session))
+  if (!row) return reply.code(404).send({ error: 'Project not found' })
+  const wanted = (request.body as { styleTemplateId?: unknown } | null)?.styleTemplateId
+  const applied = await applyTemplate(session.user.id, row, typeof wanted === 'string' ? wanted : undefined, basedOn(session, request.body))
+  await compileProject(row.ownerId, row.id)
+  return { ...applied, revision: await readRevision(row.id) }
 })
 
 const loadOwnedProject = async (userId: string, projectId: string, isAdmin: boolean) => {
@@ -210,8 +267,9 @@ app.delete('/api/projects/:id', async (request, reply) => {
   const { id } = request.params as { id: string }
   const row = await loadOwnedProject(session.user.id, id, isAdminUser(session))
   if (!row) return reply.code(404).send({ error: 'Project not found' })
+  if (env.assetsInMedia) await mediaReady()
   await db.delete(projects).where(eq(projects.id, id))
-  await fsp.rm(projectDir(row.ownerId, id), { recursive: true, force: true })
+  await removeProjectFiles(row.ownerId, id, row.mediaFolder)
   return { ok: true }
 })
 
@@ -335,10 +393,10 @@ app.post('/api/projects/:id/versions/:version/restore', async (request, reply) =
   }
 })
 
-const enqueue = async (ownerId: string, projectId: string, type: JobType, agent = false, params: { versionId?: string; times?: number[] } | null = null) => {
-  // Each preview asks for its own moments, so it never shares a job. Each version exports on its own.
+const enqueue = async (ownerId: string, projectId: string, type: JobType, agent = false, params: (ExportParams & { times?: number[] }) | null = null) => {
+  // Each preview asks for its own moments, so it never shares a job. Each version and each format exports on its own.
   const [open] = await db.select().from(jobs)
-    .where(and(eq(jobs.projectId, projectId), eq(jobs.type, type), sql`coalesce(${jobs.params}->>'versionId', '') = ${params?.versionId || ''}`, inArray(jobs.status, ['queued', 'running']), sql`${jobs.updatedAt} > now() - interval '10 minutes'`)).limit(1)
+    .where(and(eq(jobs.projectId, projectId), eq(jobs.type, type), sql`coalesce(${jobs.params}->>'versionId', '') = ${params?.versionId || ''}`, sql`coalesce(${jobs.params}->>'format', '') = ${params?.format || ''}`, inArray(jobs.status, ['queued', 'running']), sql`${jobs.updatedAt} > now() - interval '10 minutes'`)).limit(1)
   if (open && type !== 'preview') return open.id
   const id = newId()
   await db.insert(jobs).values({ id, projectId, ownerId, type, status: 'queued', agent, params })
@@ -378,15 +436,15 @@ app.post('/api/projects/:id/lyrics/parse', { config: { agent: true } }, async (r
   return { lyrics: doc.lyrics, jobId, revision: await readRevision(id) }
 })
 
-/* The AI director runs code it wrote on this computer, and the owner checks every song before exporting it, so agents may start neither. */
-const agentJobs: JobType[] = ['separate', 'transcribe', 'align', 'preview']
+/* The AI director runs code it wrote on this computer and spends credits, so agents may not start it. */
+const agentJobs: JobType[] = ['separate', 'transcribe', 'align', 'preview', 'export']
 
 app.post('/api/projects/:id/jobs/:type', { config: { agent: true } }, async (request, reply) => {
   const session = await requireUser(request, reply)
   if (!session) return
   const { id, type } = request.params as { id: string; type: JobType }
   if (!jobTypes.includes(type)) return reply.code(400).send({ error: 'Unknown job' })
-  if (session.agent && !agentJobs.includes(type)) return reply.code(403).send({ error: type === 'export' ? 'The owner exports videos from the studio' : 'Agents cannot start this job' })
+  if (session.agent && !agentJobs.includes(type)) return reply.code(403).send({ error: 'Agents cannot start this job' })
   const row = await loadOwnedProject(session.user.id, id, isAdminUser(session))
   if (!row) return reply.code(404).send({ error: 'Project not found' })
   let doc: ProjectDoc = await readProjectDoc(row.ownerId, id)
@@ -411,7 +469,13 @@ app.post('/api/projects/:id/jobs/:type', { config: { agent: true } }, async (req
       return reply.code(402).send({ error: error instanceof Error ? error.message : 'No AI credits remaining this month' })
     }
   }
-  let params: { versionId?: string; times?: number[] } | null = versionId ? { versionId } : null
+  let params: (ExportParams & { times?: number[] }) | null = versionId ? { versionId } : null
+  if (type === 'export') {
+    const format = (request.body as { format?: unknown } | null)?.format ?? '1080p'
+    if (!exportFormatIds.includes(format as ExportFormatId)) return reply.code(400).send({ error: `The format must be one of ${exportFormatIds.join(', ')}` })
+    const fast = (request.body as { fast?: unknown } | null)?.fast === true
+    params = { ...params, format: format as ExportFormatId, ...(fast ? { fast } : {}) }
+  }
   if (type === 'preview') {
     if (!doc.audio) return reply.code(400).send({ error: 'Add a backing track first' })
     const times = (request.body as { times?: unknown } | null)?.times
@@ -515,6 +579,6 @@ app.get('/media/:projectId/*', async (request, reply) => {
 })
 
 await app.register(agentRoutes)
-await claimMissingFolders()
+await claimMissingFolders().catch((error) => console.error('The media folder is not ready:', error instanceof Error ? error.message : error))
 await fsp.mkdir(env.dataDir, { recursive: true })
 await app.listen({ port: env.port, host: '0.0.0.0' })

@@ -15,24 +15,13 @@ export const probeDuration = async (file: string) => {
 
 export const buildShots = (duration: number, plates: { id: string }[]): Shot[] => {
   const length = duration > 0 ? duration : 30
-  const titleEnd = Math.min(8, length * 0.12)
-  const shots: Shot[] = [{
-    id: 'title',
-    from: 0,
-    to: titleEnd,
-    kind: 'title',
-    kb: [1.04, 0.5, 0.5, 1.1, 0.5, 0.5],
-    trans: 'fade',
-    fade: 0.8,
-    label: 'Title',
-  }]
+  const shots: Shot[] = []
   const media = plates.length ? plates : [{ id: '' }]
-  const remain = Math.max(1, length - titleEnd)
   media.forEach((plate, index) => {
     shots.push({
       id: `shot-${index + 1}`,
-      from: titleEnd + (remain * index) / media.length,
-      to: titleEnd + (remain * (index + 1)) / media.length,
+      from: (length * index) / media.length,
+      to: (length * (index + 1)) / media.length,
       kind: 'plate',
       plate: plate.id,
       kb: [1.04, 0.48, 0.5, 1.12, 0.52, 0.48],

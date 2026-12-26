@@ -1,7 +1,7 @@
 import { SparklesIcon } from '@heroicons/react/24/outline'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
-import { equalizers, leadIns, lyricDusts, lyricFonts, lyricStyles, templates, type EqualizerId, type EqualizerSettings, type LyricDustId, type LyricStyleId, type ProjectDoc, type TemplateId } from '@bsharp/shared'
+import { canPlaceLyrics, equalizers, leadIns, lyricDusts, lyricFonts, lyricPositions, lyricStyles, templates, type EqualizerId, type EqualizerSettings, type LyricDustId, type LyricStyleId, type ProjectDoc, type TemplateId } from '@bsharp/shared'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/input'
 import { api } from '@/lib/api'
@@ -10,6 +10,7 @@ import { Dots, Fold, FoldAll, JobStrip, Section, Segments, Slider, Swatch } from
 import { BackdropSection } from './BackdropSection'
 import { BarSection } from './BarSection'
 import { BrandSection, TitleSection } from './BrandSection'
+import { StyleTemplates } from './StyleTemplates'
 import type { Transport } from './transport'
 import type { Studio } from './useStudio'
 
@@ -17,8 +18,12 @@ type Palette = ProjectDoc['palette']
 
 const Hills = ({ p }: { p: Palette }) => <><circle cx="116" cy="26" r="11" fill={p.light} opacity=".85" /><path d="M0 66 38 34l24 20 30-30 68 46v20H0Z" fill={p.accent} opacity=".75" /><path d="M0 76 60 56l100 26v8H0Z" fill={p.ink} opacity=".7" /></>
 
+const Branch = ({ p }: { p: Palette }) => <><path d="M160 4Q120 16 78 12M126 13Q112 28 98 34" fill="none" stroke={p.ink} strokeWidth="3" strokeLinecap="round" />{[[80, 12, 7], [98, 32, 7], [112, 15, 8], [134, 10, 9], [148, 20, 7]].map(([x, y, r]) => <g key={x} fill="#ffe3ec">{[0, 1, 2, 3, 4].map((i) => <circle key={i} cx={x + Math.sin(i * 1.257) * r * 0.55} cy={y - Math.cos(i * 1.257) * r * 0.55} r={r * 0.45} />)}<circle cx={x} cy={y} r={r * 0.2} fill={p.ball} /></g>)}</>
+const Petals = () => <>{[[22, 24], [44, 50], [70, 38], [96, 64], [124, 48], [30, 74], [142, 72]].map(([x, y]) => <ellipse key={x} cx={x} cy={y} rx="4.6" ry="2.6" transform={`rotate(${x * 3} ${x} ${y})`} fill="#ffc9da" />)}</>
+
 const lookArt: Record<TemplateId, (p: Palette) => ReactNode> = {
   cinematic: (p) => <><rect width="160" height="90" fill="#6b5a48" /><Hills p={p} /></>,
+  plain: () => <><rect width="160" height="90" fill="#9cc3dc" /><circle cx="116" cy="26" r="11" fill="#fff6d8" /><path d="M0 66 38 34l24 20 30-30 68 46v20H0Z" fill="#5f8f78" /><path d="M0 76 60 56l100 26v8H0Z" fill="#36604f" /></>,
   album: (p) => <><rect width="160" height="90" fill={p.accent} /><g transform="rotate(-5 80 45)"><rect x="34" y="10" width="92" height="66" fill="#fbf7ee" /><svg x="39" y="15" width="82" height="48" viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice"><rect width="160" height="90" fill="#8fa2a0" /><Hills p={p} /></svg></g></>,
   neon: (p) => <><rect width="160" height="90" fill={p.ink} /><circle cx="80" cy="50" r="24" fill={p.accent} /><rect y="54" width="160" height="36" fill={p.ink} /><path d="M0 54H160M0 62H160M0 74H160M80 54V90M60 54 22 90M100 54l38 36M40 54-30 90M120 54l70 36" stroke={p.ball} strokeWidth="1.2" /></>,
   sunset: (p) => <><rect width="160" height="90" fill={p.ink} /><circle cx="80" cy="36" r="28" fill={p.ball} /><path d="M52 36a28 28 0 0 0 56 0Z" fill={p.accent} /><path d="M50 34H110M50 41H110M50 48H110" stroke={p.ink} strokeWidth="2.4" /><path d="M0 34 18 22 34 44 46 38 60 54H0ZM160 34 142 22 126 44 114 38 100 54H160Z" fill={p.ink} stroke={p.accent} strokeWidth="1.2" /><rect y="54" width="160" height="36" fill={p.ink} /><path d="M0 54H160M0 60H160M0 70H160M0 84H160M80 54V90M62 54 34 90M98 54l28 36M44 54-14 90M116 54l58 36" stroke={p.accent} strokeWidth="1.2" /></>,
@@ -29,11 +34,15 @@ const lookArt: Record<TemplateId, (p: Palette) => ReactNode> = {
   concert: (p) => <><rect width="160" height="90" fill={p.ink} /><rect x="42" y="12" width="76" height="42" fill={p.accent} opacity=".5" /><path d="M20 0 60 80H36ZM140 0 100 80h24Z" fill={p.ball} opacity=".4" /><path d="M80 0 70 80h20Z" fill={p.light} opacity=".3" /><path d="M0 90V78q8-9 16 0t16 0 16 0 16 0 16 0 16 0 16 0 16 0 16 0 16 0V90Z" /></>,
   vhs: (p) => <><rect width="160" height="90" fill="#3d4a52" /><Hills p={p} /><path d={Array.from({ length: 22 }, (_, i) => `M0 ${i * 4 + 2}H160`).join('')} stroke="#000" strokeWidth="1.4" opacity=".4" /><path d="m12 10 9 5-9 5Z" fill={p.light} /><rect x="112" y="12" width="36" height="6" fill={p.light} /></>,
   blank: () => <><defs><linearGradient id="blank" x2="0" y2="1"><stop stopColor="#2b1b5e" /><stop offset="1" stopColor="#c2487e" /></linearGradient></defs><rect width="160" height="90" fill="url(#blank)" /></>,
-  blossom: (p) => <><rect width="160" height="90" fill={p.accent} /><rect width="160" height="90" fill={p.ink} opacity=".45" /><path d="M160 4Q120 16 78 12M126 13Q112 28 98 34" fill="none" stroke={p.ink} strokeWidth="3" strokeLinecap="round" />{[[80, 12, 7], [98, 32, 7], [112, 15, 8], [134, 10, 9], [148, 20, 7]].map(([x, y, r]) => <g key={x} fill="#ffe3ec">{[0, 1, 2, 3, 4].map((i) => <circle key={i} cx={x + Math.sin(i * 1.257) * r * 0.55} cy={y - Math.cos(i * 1.257) * r * 0.55} r={r * 0.45} />)}<circle cx={x} cy={y} r={r * 0.2} fill={p.ball} /></g>)}{[[22, 24], [44, 50], [70, 38], [96, 64], [124, 48], [30, 74], [142, 72]].map(([x, y]) => <ellipse key={x} cx={x} cy={y} rx="4.6" ry="2.6" transform={`rotate(${x * 3} ${x} ${y})`} fill="#ffc9da" />)}</>,
+  blossom: (p) => <><rect width="160" height="90" fill={p.accent} /><rect width="160" height="90" fill={p.ink} opacity=".45" /><Branch p={p} /><Petals /></>,
+  showers: (p) => <><rect width="160" height="90" fill={p.accent} /><rect width="160" height="90" fill={p.ink} opacity=".68" /><Branch p={p} /><Petals /><path d={Array.from({ length: 16 }, (_, i) => `M${(i * 47) % 160} ${(i * 29) % 78}l1.6 13`).join('')} stroke={p.light} opacity=".55" /><ellipse cx="50" cy="83" rx="13" ry="3" fill="none" stroke={p.light} opacity=".5" /><ellipse cx="116" cy="80" rx="9" ry="2" fill="none" stroke={p.light} opacity=".5" /></>,
+  moonlit: (p) => <><rect width="160" height="90" fill={p.ink} /><path d="M0 74Q50 62 90 72T160 66V90H0Z" fill={p.accent} opacity=".2" /><circle cx="38" cy="28" r="22" fill={p.light} opacity=".16" /><circle cx="38" cy="28" r="13" fill={p.light} /><Branch p={p} /><Petals /></>,
+  autumn: (p) => <><rect width="160" height="90" fill={p.accent} /><circle cx="50" cy="42" r="26" fill={p.light} opacity=".45" /><path d="M0 66Q46 50 86 62T160 54V90H0Z" fill={p.ball} opacity=".7" /><path d="M0 80Q60 68 160 76V90H0Z" fill={p.ink} opacity=".7" />{([[24, 20, 9], [58, 48, 12], [96, 18, 11], [124, 58, 13], [82, 74, 8], [146, 24, 8], [20, 66, 10]]).map(([x, y, r], i) => <path key={x} d="M0-1 .15-.66 .36-.76 .27-.32 .58-.54 .65-.37 .98-.31 .79-.1 .9 .06 .45 .28 .5 .45 .06 .38 .1 .95-.06 .38-.5 .45-.45 .28-.9 .06-.79-.1-.98-.31-.65-.37-.58-.54-.27-.32-.36-.76-.15-.66Z" transform={`translate(${x} ${y}) rotate(${x * 5}) scale(${r})`} fill={i % 2 ? '#ffd56b' : p.ball} />)}</>,
   lantern: (p) => <><rect width="160" height="90" fill={p.ink} /><circle cx="130" cy="20" r="8" fill={p.light} /><path d="M0 76Q40 60 80 72T160 66V90H0Z" fill={p.accent} opacity=".22" />{[[34, 40, 1.5], [72, 24, 0.9], [92, 54, 1.2], [122, 48, 0.7], [54, 68, 0.8], [14, 18, 0.6]].map(([x, y, s]) => <g key={x} transform={`translate(${x} ${y}) scale(${s})`}><circle r="17" fill={p.accent} opacity=".2" /><path d="M-4.5 8C-6 2-9-10 0-10S6 2 4.5 8Z" fill={p.ball} /><path d="M-4.5 8C-5 4-6 0-6-2H6C6 0 5 4 4.5 8Z" fill={p.accent} /></g>)}</>,
   rain: (p) => <><rect width="160" height="90" fill="#33505f" /><g opacity=".45"><Hills p={p} /></g>{[[20, 22, 4], [38, 58, 6], [58, 30, 3], [76, 66, 4], [94, 18, 5], [112, 52, 7], [134, 30, 4], [146, 70, 5], [66, 12, 2.5], [12, 72, 3]].map(([x, y, r]) => <g key={x}>{r > 4.5 ? <path d={`M${x} ${y}V${y - 34}`} stroke={p.light} strokeWidth={r * 0.7} opacity=".2" /> : null}<ellipse cx={x} cy={y} rx={r} ry={r * 1.25} fill={p.accent} opacity=".75" /><circle cx={x - r * 0.3} cy={y - r * 0.5} r={r * 0.24} fill="#fff" /></g>)}</>,
   lights: (p) => <><rect width="160" height="90" fill={p.ink} />{[[22, 30, 16], [50, 58, 20], [78, 26, 12], [104, 56, 17], [132, 30, 21], [146, 70, 11], [16, 72, 10], [90, 74, 9]].map(([x, y, r], i) => <circle key={x} cx={x} cy={y} r={r} fill={i % 2 ? p.ball : p.accent} stroke={i % 2 ? p.ball : p.accent} fillOpacity=".4" strokeOpacity=".7" />)}</>,
   aurora: (p) => <><defs><linearGradient id="aurora-a" x2="0" y2="1"><stop stopColor={p.accent} stopOpacity="0" /><stop offset="1" stopColor={p.accent} /></linearGradient><linearGradient id="aurora-b" x2="0" y2="1"><stop stopColor={p.ball} stopOpacity="0" /><stop offset="1" stopColor={p.ball} /></linearGradient></defs><rect width="160" height="90" fill={p.ink} /><path d="M0 8Q40-8 80 8T160 2V40Q120 54 80 38T0 46Z" fill="url(#aurora-b)" opacity=".7" /><path d="M0 22Q40 34 80 18T160 24V56Q120 44 80 58T0 52Z" fill="url(#aurora-a)" opacity=".8" /><path d="M0 74 34 58l26 14 34-20 30 18 36-12v32H0Z" fill="#030912" /></>,
+  space: (p) => <><rect width="160" height="90" fill={p.ink} />{Array.from({ length: 46 }, (_, i) => <circle key={i} cx={((i * 0.7549) % 1) * 160} cy={((i * 0.5698) % 1) * 90} r={0.5 + (i % 4) * 0.25} fill={p.light} opacity={0.5 + (i % 3) * 0.25} />)}</>,
   film: (p) => <><rect width="160" height="90" fill="#8d7150" /><Hills p={p} /><path d="M46 0V90M118 0V90" stroke={p.light} opacity=".5" /><path d="m24 20 5 3M92 66l-4 5M134 50l5-2M66 34l2 4" stroke={p.ink} strokeWidth="1.6" strokeLinecap="round" /><path fillRule="evenodd" d="M0 0H160V90H0ZM12 5Q5 5 5 12V78Q5 85 12 85H148Q155 85 155 78V12Q155 5 148 5Z" fill="#0a0602" /></>,
   minimal: (p) => <><defs><radialGradient id="soft"><stop stopColor={p.accent} stopOpacity=".8" /><stop offset="1" stopColor={p.accent} stopOpacity="0" /></radialGradient></defs><rect width="160" height="90" fill={p.ink} /><ellipse cx="50" cy="36" rx="70" ry="50" fill="url(#soft)" /><rect x="40" y="40" width="80" height="9" rx="3" fill={p.light} /></>,
 }
@@ -41,9 +50,9 @@ const lookArt: Record<TemplateId, (p: Palette) => ReactNode> = {
 const styleArt: Record<LyricStyleId, ReactNode> = {
   'bounce-ball': <><path d="M22 12Q38-4 54 12" fill="none" stroke="currentColor" strokeDasharray="2 3" opacity=".6" /><circle cx="54" cy="12" r="5" className="fill-ball" /><rect x="8" y="22" width="26" height="7" rx="2" className="fill-lyric" /><rect x="40" y="22" width="30" height="7" rx="2" className="fill-text" /></>,
   'fill-sweep': <><rect x="8" y="10" width="64" height="7" rx="2" className="fill-text" /><rect x="8" y="10" width="38" height="7" rx="2" className="fill-lyric" /><rect x="16" y="23" width="48" height="7" rx="2" className="fill-text" opacity=".6" /></>,
-  'dual-line': <><rect x="6" y="9" width="68" height="11" rx="2" className="fill-text" /><rect x="6" y="9" width="30" height="11" rx="2" className="fill-lyric" /><rect x="20" y="27" width="40" height="5" rx="2" className="fill-text" opacity=".5" /></>,
-  'word-pop': <><rect x="4" y="13" width="18" height="12" rx="2" className="fill-lyric" /><rect x="26" y="9" width="26" height="19" rx="3" className="fill-lyric" /><rect x="56" y="13" width="20" height="12" rx="2" className="fill-text" opacity=".3" /></>,
-  scroll: <><rect x="18" y="3" width="44" height="5" rx="2" className="fill-text" opacity=".3" /><rect x="8" y="14" width="64" height="9" rx="2" className="fill-lyric" /><rect x="16" y="29" width="48" height="5" rx="2" className="fill-text" opacity=".45" /></>,
+  'dual-line': <><rect x="5" y="8" width="54" height="9" rx="2" className="fill-text" /><rect x="5" y="8" width="30" height="9" rx="2" className="fill-lyric" /><rect x="21" y="22" width="54" height="9" rx="2" className="fill-text" opacity=".5" /></>,
+  'word-pop': <><rect x="8" y="6" width="18" height="10" rx="2" className="fill-lyric" /><rect x="29" y="3" width="24" height="15" rx="3" className="fill-lyric" /><rect x="56" y="6" width="16" height="10" rx="2" className="fill-text" /><rect x="14" y="23" width="52" height="10" rx="2" className="fill-text" opacity=".45" /></>,
+  scroll: <><rect x="16" y="4" width="48" height="5" rx="2" className="fill-lyric" opacity=".45" /><rect x="10" y="12.5" width="60" height="5" rx="2" className="fill-text" /><rect x="10" y="12.5" width="34" height="5" rx="2" className="fill-lyric" /><rect x="18" y="21" width="44" height="5" rx="2" className="fill-text" opacity=".45" /><rect x="12" y="29.5" width="56" height="5" rx="2" className="fill-text" opacity=".45" /></>,
 }
 
 const heart = 'M0 5C-9-1-4-7 0-2 4-7 9-1 0 5Z'
@@ -108,6 +117,7 @@ export const StylePanel = ({ studio, transport, ai }: { studio: Studio; transpor
   const palette = (key: keyof Palette) => (value: string) => studio.change({ palette: { ...doc.palette, [key]: value } }, `palette-${key}`)
   return (
     <>
+      <StyleTemplates studio={studio} />
       <FoldAll />
       <Fold title="Background look" now={aiFilm ? 'AI film' : templates.find((look) => look.id === doc.templateId)?.name}>
         {aiFilm ? <p className="mb-3 rounded-lg bg-raised p-3 text-[13px]">You are watching the AI film. Pick a look to go back to the studio version.</p> : null}
@@ -138,6 +148,7 @@ export const StylePanel = ({ studio, transport, ai }: { studio: Studio; transpor
           {lyricStyles.map((style) => <Row key={style.id} chosen={doc.lyricStyle === style.id} onClick={() => studio.change({ lyricStyle: style.id })} art={styleArt[style.id]} name={style.name} description={style.description} />)}
         </div>
         <div className="mt-4 space-y-3">
+          {!aiFilm && canPlaceLyrics(doc.lyricStyle) ? <Segments label="Position" value={doc.lyricPosition || 'bottom'} options={lyricPositions} onChange={(lyricPosition) => studio.change({ lyricPosition })} /> : null}
           <div role="group" aria-label="Font" className="grid grid-cols-4 gap-1">
             {lyricFonts.map((font) => (
               <button key={font.id} type="button" aria-pressed={doc.lyricFont === font.id} onClick={() => studio.change({ lyricFont: font.id })} className={cn('rounded-lg border py-2 text-center', doc.lyricFont === font.id ? 'border-lyric bg-raised' : 'border-line hover:bg-raised')}>

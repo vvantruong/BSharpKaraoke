@@ -1,4 +1,4 @@
-import { kenBurns, shotMotions, type LyricLine, type Shot } from './index.js'
+import { kenBurns, MIN_TITLE, shotMotions, type LyricLine, type ProjectDoc, type Shot } from './index.js'
 
 /* Scene helpers the studio and the agent service both use. */
 
@@ -18,14 +18,13 @@ export const makeScene = (plate: string, from: number, to: number, n = 0): Shot 
 }
 
 /* Share the media across the song, cutting where a lyric line begins. */
-export const autoScenes = (media: string[], lines: LyricLine[], duration: number, title: Shot | undefined): Shot[] => {
+export const autoScenes = (media: string[], lines: LyricLine[], duration: number): Shot[] => {
   if (!media.length || !duration) return []
   const cuts = lines.map((line) => line.w[0]?.fs - 0.15).filter((time) => time > 0)
-  const start = title ? Math.min(title.to, duration * 0.3) : 0
-  const pace = Math.max(7, Math.min(16, (duration - start) / media.length))
-  const shots: Shot[] = title ? [{ ...title, from: 0, to: start, plate: media[0] }] : []
-  let at = start
-  let n = title && media.length > 1 ? 1 : 0
+  const pace = Math.max(7, Math.min(16, duration / media.length))
+  const shots: Shot[] = []
+  let at = 0
+  let n = 0
   while (at < duration - MIN_SCENE) {
     const ideal = at + pace
     const near = cuts.filter((time) => Math.abs(time - ideal) < pace * 0.4 && time > at + 3)
@@ -37,4 +36,17 @@ export const autoScenes = (media: string[], lines: LyricLine[], duration: number
     n += 1
   }
   return closeScenes(shots, duration)
+}
+
+/* The title used to be a scene of its own. Now it lies over the backgrounds, so an old title scene becomes the
+   title's time, and an empty one gives its place to the next background. Films coded by AI may look for the scene. */
+export const liftTitle = (doc: ProjectDoc): ProjectDoc => {
+  const title = doc.shots.find((shot) => shot.kind === 'title')
+  if (!title || (doc.filmSource || (doc.produced ? 'ai' : 'studio')) === 'ai') return doc
+  const kept = doc.shots.length > 1 && !title.plate ? doc.shots.filter((shot) => shot !== title) : doc.shots
+  return {
+    ...doc,
+    titleTime: doc.titleTime || (title.to - title.from >= MIN_TITLE ? { from: title.from, to: title.to } : null),
+    shots: closeScenes(kept.map((shot) => ({ ...shot, kind: 'plate' as const })), doc.duration || kept[kept.length - 1].to),
+  }
 }

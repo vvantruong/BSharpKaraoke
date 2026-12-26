@@ -118,7 +118,7 @@ const codeFilm = async (db: Db, job: JobRow, project: typeof projects.$inferSele
 }
 
 const validateFilm = async (db: Db, projectId: string, dir: string) => {
-  const { browser, page } = await openFilm(projectId, db, dir)
+  const { browser, pages: [page] } = await openFilm(projectId, db, dir)
   try {
     await page.evaluate(async () => {
       await (window as unknown as { __MOTION: { renderFrame: (n: number) => Promise<boolean> } }).__MOTION.renderFrame(0)

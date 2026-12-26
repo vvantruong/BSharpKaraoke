@@ -738,7 +738,7 @@
         c: src.c,
         e: src.e == null ? (w.length ? w[w.length - 1].fe : 0) : +src.e,
         cd: src.cd,
-        flow: src.flow || null,
+        still: src.still || null,
         chorus: !!src.chorus,
         ln: src.ln,
         cont: src.cont,
@@ -1104,19 +1104,10 @@
       const wd = L.w[i]
       return clamp((t - a) / Math.max(0.12, wd.fe - a))
     }
-    /* flow, set per line by the film, scrolls the two rows instead of swapping lines in place:
-       { enter, turn, move, leave, leaveFor }. The line comes in below over `enter` seconds from L.a,
-       climbs to the top row at `turn`, and lifts away at `leave` as the next one climbs. */
-    const lineVis = (L, t) => smooth(L.a, L.a + (L.flow?.enter || 0.28), t)
-      * (1 - smooth(L.c, L.c + (L.flow?.leaveFor ? L.flow.leaveFor * 0.7 : 0.3), t))
-    const lineY = (L, t) => {
-      const F = L.flow
-      if (!F) return K.slotY[L.slot]
-      const [top, low] = K.slotY
-      let y = top
-      if (F.turn != null) y = lerp(low + 60 * (1 - smooth(L.a, L.a + F.enter, t)), top, smooth(F.turn, F.turn + F.move, t))
-      return F.leave == null ? y : y - 150 * smooth(F.leave, F.leave + F.leaveFor, t)
-    }
+    /* still: { in, out }, set per line by the film. The line fades in and out in its own row over those
+       seconds, at one size, with no settle or growth. */
+    const lineVis = (L, t) => smooth(L.a, L.a + (L.still?.in || 0.28), t) * (1 - smooth(L.c, L.c + (L.still?.out || 0.3), t))
+    const lineY = (L) => K.slotY[L.slot]
 
     // opts.lead: 'bar' runs a bar into the first word after a break. 'dots' counts beats instead. 'none' shows neither.
     const lead = opts.lead || 'dots'
@@ -1179,10 +1170,10 @@
       const started = t >= wipeStart(L, 0) - 0.02
       const done = t >= L.e
       const breathe = !reduced && started && !done ? 1 + 0.012 * energy(t) + (L.chorus ? 0.01 * punch(t) : 0) : 1
-      const sc = (0.95 + 0.05 * wake) * breathe
+      const sc = L.still ? 1 : (0.95 + 0.05 * wake) * breathe
       const dir = L.slot ? 1 : -1
-      const rise = reduced || L.flow?.turn != null ? 0 : dir * (1 - smooth(L.a, L.a + 0.35, t)) * 18
-      return { y: lineY(L, t), sc, rise, wake, wakeAt, on }
+      const rise = reduced || L.still ? 0 : dir * (1 - smooth(L.a, L.a + 0.35, t)) * 18
+      return { y: lineY(L), sc, rise, wake, wakeAt, on }
     }
 
     const screenPt = (pose, x, y) => {
@@ -1595,7 +1586,7 @@
           const b = wordRest(ctx, next, t)
           const [x, y] = toss(a, b, u)
           ctx.save()
-          if (lines[prev.li].flow) ctx.globalAlpha = lerp(lineVis(lines[prev.li], t), 1, u)
+          if (lines[prev.li].still) ctx.globalAlpha = lerp(lineVis(lines[prev.li], t), 1, u)
           paintBall(ctx, x, y, u > 0.9)
           ctx.restore()
           return
@@ -1603,7 +1594,7 @@
         if (!alive) return
         const held = wordRest(ctx, prev, t)
         ctx.save()
-        if (lines[prev.li].flow) ctx.globalAlpha = lineVis(lines[prev.li], t)
+        if (lines[prev.li].still) ctx.globalAlpha = lineVis(lines[prev.li], t)
         paintBall(ctx, held[0], held[1], false)
         ctx.restore()
         puff(held[0], held[1], prev.land)
@@ -1613,7 +1604,7 @@
       const rest = wordRest(ctx, prev, t)
       const landed = t - prev.land
       ctx.save()
-      if (lines[prev.li].flow) ctx.globalAlpha = lineVis(lines[prev.li], t)
+      if (lines[prev.li].still) ctx.globalAlpha = lineVis(lines[prev.li], t)
       paintBall(ctx, rest[0], rest[1], landed >= 0 && landed < 0.07)
       ctx.restore()
       puff(rest[0], rest[1], prev.land)
@@ -1623,6 +1614,12 @@
       if (opts.scrim === false) return
       let s = 0
       lines.forEach((L) => { s = Math.max(s, lineVis(L, t)) })
+      // 'full': the rows sit mid-frame, so they dim the whole picture and only the meter uses the lower band.
+      if (opts.scrim === 'full') {
+        ctx.fillStyle = `rgba(${C.scrim},${0.34 * s})`
+        if (s > 0.01) ctx.fillRect(0, 0, W, H)
+        s = 0
+      }
       instrumental.forEach((I) => {
         s = Math.max(s, smooth(I.a, I.a + 0.6, t) * (1 - smooth(I.b - 0.5, I.b, t)))
       })

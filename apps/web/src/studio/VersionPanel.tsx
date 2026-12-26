@@ -2,7 +2,7 @@ import { Dialog, DialogBackdrop, DialogPanel, DialogTitle } from '@headlessui/re
 import { ExclamationTriangleIcon } from '@heroicons/react/20/solid'
 import { MicrophoneIcon, MusicalNoteIcon, PlusIcon } from '@heroicons/react/24/outline'
 import { useState } from 'react'
-import type { ProjectDoc, SongVersion } from '@bsharp/shared'
+import { titleCard, type ProjectDoc, type SongVersion } from '@bsharp/shared'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { clock } from '@/lib/api'
@@ -63,7 +63,8 @@ export const VersionStrip = ({ studio }: { studio: Studio }) => {
 export const VersionPanel = ({ studio, transport, version }: { studio: Studio; transport: Transport; version: SongVersion }) => {
   const doc = studio.doc as ProjectDoc
   const [removing, setRemoving] = useState(false)
-  const card = doc.shots.find((shot) => shot.kind === 'title')
+  const card = titleCard(doc)
+  const vinyl = doc.templateId === 'vinyl'
   const trouble = versionTrouble(version)
   const tracks = [
     { role: 'instrumental' as const, name: 'Backing track', hint: `Same length as the original, ${clock(doc.duration)}`, file: version.audio, icon: MusicalNoteIcon },
@@ -71,10 +72,10 @@ export const VersionPanel = ({ studio, transport, version }: { studio: Studio; t
   ]
   return (
     <>
-      <Section title="Subtitle" aside={card ? <Button variant="ghost" size="sm" onClick={() => transport.seek(card.from + Math.min(1.2, (card.to - card.from) / 2))}>Show it</Button> : null}>
+      <Section title="Subtitle" aside={card && !vinyl ? <Button variant="ghost" size="sm" onClick={() => transport.seek(card.from + Math.min(1.2, (card.to - card.from) / 2))}>Show it</Button> : null}>
         <Input aria-label="Subtitle" maxLength={80} value={version.subtitle} onChange={(event) => studio.renameVersion(version.id, event.target.value)} />
         <p className={cn('mt-2 text-[13px]', version.subtitle.trim() ? 'text-mute' : 'text-lyric')}>
-          {!version.subtitle.trim() ? 'Not saved. A version needs a subtitle.' : card || doc.templateId === 'vinyl' ? 'Shown on the title card, under the artist.' : 'This song has no title card, so the subtitle will not show.'}
+          {!version.subtitle.trim() ? 'Not saved. A version needs a subtitle.' : doc.hideTitle && !vinyl ? 'You turned the title card off on the original, so the subtitle is not in the video.' : 'Shown on the title card, under the artist.'}
         </p>
       </Section>
       <Section title="Audio">

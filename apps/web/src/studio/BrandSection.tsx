@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { watermarkCorners, type BarSettings, type ProjectDoc, type Watermark, type WatermarkCorner } from '@bsharp/shared'
+import { titleCard, watermarkCorners, type BarSettings, type ProjectDoc, type Watermark, type WatermarkCorner } from '@bsharp/shared'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
@@ -9,11 +9,12 @@ import type { Studio } from './useStudio'
 
 export const TitleSection = ({ studio, transport }: { studio: Studio; transport: Transport }) => {
   const doc = studio.doc as ProjectDoc
-  const card = doc.shots.find((shot) => shot.kind === 'title')
+  const card = titleCard(doc)
   // The vinyl look prints the title beside the record for the whole song.
   const vinyl = doc.templateId === 'vinyl'
   return (
-    <Fold title="Title card" now={doc.subtitle || doc.credits || (card || vinyl ? '' : 'None')} aside={card ? <Button variant="ghost" size="sm" onClick={() => transport.seek(card.from + Math.min(1.2, (card.to - card.from) / 2))}>Show it</Button> : null}>
+    <Fold title="Title card" now={doc.hideTitle && !vinyl ? 'Off' : doc.subtitle || doc.credits || ''} aside={card && !vinyl ? <Button variant="ghost" size="sm" onClick={() => transport.seek(card.from + Math.min(1.2, (card.to - card.from) / 2))}>Show it</Button> : null}>
+      {vinyl ? null : <div className="mb-3"><Segments label="Title card" value={doc.hideTitle ? 'hide' : 'show'} options={[{ id: 'show', name: 'Show' }, { id: 'hide', name: 'Hide' }]} onChange={(value) => studio.change({ hideTitle: value === 'hide' })} /></div>}
       <label className="mb-3 grid grid-cols-[6.5rem_1fr] items-center gap-2 text-[13px]">
         <span className="text-mute">Subtitle</span>
         <Input className="h-8" aria-label="Subtitle" maxLength={80} value={doc.subtitle || ''} placeholder="Original key" onChange={(event) => studio.change({ subtitle: event.target.value }, 'subtitle')} />
@@ -22,7 +23,7 @@ export const TitleSection = ({ studio, transport }: { studio: Studio; transport:
         <span className="text-mute">Credits</span>
         <Input className="h-8" aria-label="Credits line" maxLength={200} value={doc.credits || ''} placeholder="Words and music by" onChange={(event) => studio.change({ credits: event.target.value }, 'credits')} />
       </label>
-      <p className="mt-2 text-[13px] text-mute">{card || vinyl ? 'Shown under the title and artist. Each version has its own subtitle.' : 'This song has no title card, so these will not show.'}</p>
+      <p className="mt-2 text-[13px] text-mute">{doc.hideTitle && !vinyl ? 'You turned the title card off, so the title, artist and these lines are not in the video.' : 'Shown under the title and artist. Each version has its own subtitle.'}</p>
     </Fold>
   )
 }

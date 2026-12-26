@@ -18,6 +18,8 @@ export const env = {
   dataDir: process.env.DATA_DIR || path.join(root, 'data'),
   /** The owner's own files, one subfolder per project. */
   mediaDir: path.resolve(root, process.env.MEDIA_DIR || 'media'),
+  /** Also keep each project's uploads, stems and exports in its media subfolder, for example on an external drive. */
+  assetsInMedia: process.env.ASSETS_IN_MEDIA === 'true',
   authSecret: required('AUTH_SECRET'),
   publicUrl: process.env.PUBLIC_URL || 'http://localhost:5173',
   clientOrigin: process.env.CLIENT_ORIGIN || 'http://localhost:5173',

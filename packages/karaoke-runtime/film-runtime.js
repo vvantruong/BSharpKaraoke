@@ -65,6 +65,18 @@
 
   /* What some looks paint where a scene has no picture. The others use the colour clouds. */
   const plates = {
+    /* No picture at this moment: the shadow colour, with nothing moving. */
+    plain(g, t, palette, w, h) {
+      g.fillStyle = palette.ink
+      g.fillRect(0, 0, w, h)
+    },
+
+    /* Empty space. The look itself adds the stars. */
+    space(g, t, palette, w, h) {
+      g.fillStyle = palette.ink
+      g.fillRect(0, 0, w, h)
+    },
+
     blossom(g, t, palette, w, h) {
       const sky = g.createLinearGradient(0, 0, 0, h)
       sky.addColorStop(0, mix(palette.accent, palette.ink, 0.62))
@@ -77,29 +89,70 @@
       sun.addColorStop(1, alpha(palette.light, 0))
       g.fillStyle = sun
       g.fillRect(0, 0, w, h)
-      // A flowering branch reaches in from the top right.
-      g.save()
-      g.scale(w / 1920, h / 1080)
-      g.translate(1960, 60)
-      g.rotate(Math.sin(t * 0.5) * 0.012)
-      g.strokeStyle = mix(palette.ink, palette.accent, 0.12)
-      g.lineCap = 'round'
-      const twigs = [[26, [0, 0], [-260, 90], [-640, 120]], [12, [-250, 72], [-380, 180], [-460, 300]], [10, [-430, 108], [-560, 40], [-760, 60]], [8, [-600, 118], [-720, 170], [-860, 210]]]
-      for (const [wide, a, b, c] of twigs) {
-        g.lineWidth = wide
+      branch(g, t, palette, w, h, (x, y, size, turn) => flower(g, x, y, size, turn, palette))
+    },
+
+    showers(g, t, palette, w, h) {
+      const sky = g.createLinearGradient(0, 0, 0, h)
+      sky.addColorStop(0, mix(palette.accent, palette.ink, 0.78))
+      sky.addColorStop(0.62, mix(palette.accent, palette.ink, 0.48))
+      sky.addColorStop(1, mix(palette.accent, palette.ink, 0.84))
+      g.fillStyle = sky
+      g.fillRect(0, 0, w, h)
+      ridge(g, w, h, 0.7, 0.09, 2, alpha(palette.ink, 0.28))
+      ridge(g, w, h, 0.79, 0.06, 6, alpha(palette.ink, 0.42))
+      branch(g, t, palette, w, h, (x, y, size, turn) => flower(g, x, y, size, turn, palette))
+    },
+
+    moonlit(g, t, palette, w, h) {
+      const sky = g.createLinearGradient(0, 0, 0, h)
+      sky.addColorStop(0, palette.ink)
+      sky.addColorStop(1, mix(palette.ink, palette.accent, 0.4))
+      g.fillStyle = sky
+      g.fillRect(0, 0, w, h)
+      starfield(g, t, w, h * 0.7, palette.light, 120)
+      const [x, y, r] = [w * 0.24, h * 0.3, h * 0.15]
+      const halo = g.createRadialGradient(x, y, r * 0.8, x, y, r * 3.6)
+      halo.addColorStop(0, alpha(palette.light, 0.4))
+      halo.addColorStop(1, alpha(palette.light, 0))
+      g.fillStyle = halo
+      g.fillRect(0, 0, w, h)
+      g.fillStyle = palette.light
+      g.beginPath()
+      g.arc(x, y, r, 0, TAU)
+      g.fill()
+      g.fillStyle = alpha(palette.accent, 0.16)
+      for (const [dx, dy, size] of [[-0.35, -0.25, 0.24], [0.28, 0.12, 0.3], [-0.12, 0.46, 0.17], [0.3, -0.5, 0.13]]) {
         g.beginPath()
-        g.moveTo(...a)
-        g.quadraticCurveTo(...b, ...c)
-        g.stroke()
+        g.arc(x + dx * r, y + dy * r, size * r, 0, TAU)
+        g.fill()
       }
-      twigs.forEach(([, a, b, c], n) => {
-        for (let i = 0; i < 11; i += 1) {
-          const k = 0.12 + (i / 10) * 0.88
-          const at = (d) => lerp(lerp(a[d], b[d], k), lerp(b[d], c[d], k), k) + (hash(n * 31 + i * 3 + d) - 0.5) * 70
-          flower(g, at(0), at(1), 20 + hash(n * 7 + i) * 17, hash(i + n) * TAU, palette)
-        }
+      ridge(g, w, h, 0.84, 0.08, 4, mix(palette.ink, palette.accent, 0.1))
+      branch(g, t, palette, w, h, (bx, by, size, turn) => flower(g, bx, by, size, turn, palette))
+    },
+
+    autumn(g, t, palette, w, h) {
+      const sky = g.createLinearGradient(0, 0, 0, h)
+      sky.addColorStop(0, mix(palette.accent, palette.ink, 0.55))
+      sky.addColorStop(0.6, mix(palette.accent, palette.ink, 0.18))
+      sky.addColorStop(1, mix(palette.ball, palette.ink, 0.5))
+      g.fillStyle = sky
+      g.fillRect(0, 0, w, h)
+      const sun = g.createRadialGradient(w * 0.3, h * 0.46, 0, w * 0.3, h * 0.46, w * 0.42)
+      sun.addColorStop(0, alpha(palette.light, 0.7))
+      sun.addColorStop(1, alpha(palette.light, 0))
+      g.fillStyle = sun
+      g.fillRect(0, 0, w, h)
+      ridge(g, w, h, 0.68, 0.1, 2, alpha(palette.ball, 0.4))
+      ridge(g, w, h, 0.79, 0.08, 7, mix(palette.ball, palette.ink, 0.5))
+      ridge(g, w, h, 0.9, 0.05, 11, mix(palette.ball, palette.ink, 0.78))
+      branch(g, t, palette, w, h, (x, y, size, turn) => {
+        g.save()
+        g.translate(x, y)
+        g.rotate(turn)
+        leaf(g, size * 1.5, Math.floor(hash(x + y) * 3), leafColor(palette, hash(x)), palette)
+        g.restore()
       })
-      g.restore()
     },
 
     lantern(g, t, palette, w, h) {
@@ -189,6 +242,114 @@
     g.restore()
   }
 
+  /* A branch reaching in from the top right. put draws whatever grows on it. */
+  const branch = (g, t, palette, w, h, put) => {
+    g.save()
+    g.scale(w / 1920, h / 1080)
+    g.translate(1960, 60)
+    g.rotate(Math.sin(t * 0.5) * 0.012)
+    g.strokeStyle = mix(palette.ink, palette.accent, 0.12)
+    g.lineCap = 'round'
+    const twigs = [[26, [0, 0], [-260, 90], [-640, 120]], [12, [-250, 72], [-380, 180], [-460, 300]], [10, [-430, 108], [-560, 40], [-760, 60]], [8, [-600, 118], [-720, 170], [-860, 210]]]
+    for (const [wide, a, b, c] of twigs) {
+      g.lineWidth = wide
+      g.beginPath()
+      g.moveTo(...a)
+      g.quadraticCurveTo(...b, ...c)
+      g.stroke()
+    }
+    twigs.forEach(([, a, b, c], n) => {
+      for (let i = 0; i < 11; i += 1) {
+        const k = 0.12 + (i / 10) * 0.88
+        const at = (d) => lerp(lerp(a[d], b[d], k), lerp(b[d], c[d], k), k) + (hash(n * 31 + i * 3 + d) - 0.5) * 70
+        put(at(0), at(1), 20 + hash(n * 7 + i) * 17, hash(i + n) * TAU)
+      }
+    })
+    g.restore()
+  }
+
+  const MAPLE = [[0, -1], [0.15, -0.66], [0.36, -0.76], [0.27, -0.32], [0.58, -0.54], [0.65, -0.37], [0.98, -0.31], [0.79, -0.1], [0.9, 0.06], [0.45, 0.28], [0.5, 0.45], [0.06, 0.38]]
+
+  const leafColor = (palette, pick) => (
+    pick < 0.3 ? palette.accent
+      : pick < 0.55 ? palette.ball
+        : pick < 0.8 ? mix(palette.accent, palette.ball, 0.5)
+          : mix(palette.accent, '#ffe27a', 0.6)
+  )
+
+  /* Maple, beech or ginkgo, with its stem down. */
+  const leaf = (g, size, kind, color, palette) => {
+    g.save()
+    g.scale(size, size)
+    g.fillStyle = color
+    g.strokeStyle = alpha(palette.ink, 0.42)
+    g.lineWidth = 0.045
+    g.lineCap = 'round'
+    g.beginPath()
+    if (kind === 0) {
+      MAPLE.forEach(([x, y]) => g.lineTo(x, y))
+      ;[...MAPLE].reverse().forEach(([x, y]) => g.lineTo(-x, y))
+    } else if (kind === 1) {
+      g.moveTo(0, -1)
+      g.bezierCurveTo(0.62, -0.62, 0.6, 0.2, 0, 0.55)
+      g.bezierCurveTo(-0.6, 0.2, -0.62, -0.62, 0, -1)
+    } else {
+      g.moveTo(0, 0.45)
+      g.quadraticCurveTo(0.42, 0.12, 0.95, -0.2)
+      g.quadraticCurveTo(0.68, -0.82, 0.08, -0.72)
+      g.lineTo(0, -0.42)
+      g.lineTo(-0.08, -0.72)
+      g.quadraticCurveTo(-0.68, -0.82, -0.95, -0.2)
+      g.quadraticCurveTo(-0.42, 0.12, 0, 0.45)
+    }
+    g.fill()
+    const veins = [
+      [[0, -0.75], [0.62, -0.24], [-0.62, -0.24], [0.26, -0.5], [-0.26, -0.5]],
+      [[0, -0.82], [0.3, -0.42], [-0.3, -0.42], [0.32, -0.1], [-0.32, -0.1]],
+      [[0.3, -0.6], [-0.3, -0.6], [0.65, -0.32], [-0.65, -0.32]],
+    ][kind]
+    g.beginPath()
+    veins.forEach(([x, y]) => {
+      g.moveTo(0, kind === 1 && x ? y + 0.24 : 0.36)
+      g.lineTo(x, y)
+    })
+    g.stroke()
+    g.lineWidth = 0.07
+    g.strokeStyle = color
+    g.beginPath()
+    g.moveTo(0, 0.4)
+    g.quadraticCurveTo(0.04, 0.7, 0.14, 0.95)
+    g.stroke()
+    g.restore()
+  }
+
+  /* Petals on the air. speed is how hard they fall, wind how far they are carried, glow lights them from within. */
+  const petals = (g, t, W, H, palette, { count = 64, speed = 1, wind = 1, glow = false } = {}) => {
+    for (let i = 0; i < count; i += 1) {
+      // Later petals are nearer: bigger, faster and fainter.
+      const near = i / (count - 1)
+      const size = 12 + near ** 3 * 44
+      const fall = (hash(i * 3.1) + t * (0.035 + near * 0.05 + hash(i) * 0.02) * speed) % 1
+      const x = ((hash(i * 5.3) + t * (0.012 + near * 0.012) * wind) % 1) * (W + 200) - 100 + Math.sin(t * (0.7 + hash(i + 2) * 0.6) + i) * 46
+      g.save()
+      g.translate(x, fall * (H + 160) - 80)
+      if (glow) {
+        const halo = g.createRadialGradient(0, 0, 0, 0, 0, size * 2.2)
+        halo.addColorStop(0, alpha(palette.accent, 0.4 - near * 0.22))
+        halo.addColorStop(1, alpha(palette.accent, 0))
+        g.fillStyle = halo
+        g.fillRect(-size * 2.2, -size * 2.2, size * 4.4, size * 4.4)
+      }
+      g.rotate(t * (hash(i + 7) - 0.5) * 1.8 + i)
+      // Tumbling shows as the petal turning edge on.
+      g.scale(1, 0.35 + 0.65 * Math.abs(Math.sin(t * (0.6 + hash(i + 4)) + i * 2)))
+      g.globalAlpha = 0.92 - near ** 3 * 0.5
+      g.fillStyle = mix(palette.accent, '#ffffff', 0.2 + hash(i + 11) * 0.6)
+      petal(g, size)
+      g.restore()
+    }
+  }
+
   /* One curtain of light, bright at its foot, stretched into every strip of the ribbon. */
   const curtains = {}
   const curtain = (color) => {
@@ -206,6 +367,11 @@
     }
     return curtains[color]
   }
+
+  /* Looks that never tint, shade or darken what the user put behind the words. The words' own outline keeps them readable. */
+  const isBare = (look) => look === 'blank' || look === 'plain'
+  /* Space is already dark, and shading behind the words would put out the stars there. */
+  const needsNoShade = (look) => isBare(look) || look === 'space'
 
   const makeStage = (W, H) => {
     const shotLayer = layer(W, H)
@@ -238,17 +404,20 @@
         drawAmbient(g, t, palette, w, h)
         return
       }
-      const [mw, mh] = sizeOf(media)
-      if (!mw || !mh) return
+      const [fullW, fullH] = sizeOf(media)
+      if (!fullW || !fullH) return
+      const [cx, cy, cw, ch] = shot.crop || [0, 0, 1, 1]
+      const [mw, mh] = [fullW * cw, fullH * ch]
       const u = clamp((t - shot.from) / Math.max(0.001, shot.to - shot.from))
-      const kb = shot.kb || [1.04, 0.5, 0.5, 1.12, 0.5, 0.5]
+      const [x, y] = shot.focus || [0.5, 0.5]
+      const kb = stage.still ? [1, x, y, 1, x, y] : shot.kb || [1.04, 0.5, 0.5, 1.12, 0.5, 0.5]
       const scale = lerp(kb[0], kb[3], u)
       const fx = lerp(kb[1], kb[4], u)
       const fy = lerp(kb[2], kb[5], u)
       const blur = Math.max(shot.blur || 0, extraBlur)
       const place = (target, tw, th, fit) => {
         const k = (fit === 'contain' ? Math.min(tw / mw, th / mh) : Math.max(tw / mw, th / mh)) * scale
-        target.drawImage(media, (tw - mw * k) * fx, (th - mh * k) * fy, mw * k, mh * k)
+        target.drawImage(media, cx * fullW, cy * fullH, mw, mh, (tw - mw * k) * fx, (th - mh * k) * fy, mw * k, mh * k)
       }
       const soft = (amount) => {
         const q = Math.max(0.12, 1 - amount * 0.88)
@@ -329,7 +498,7 @@
       }
     }
 
-    const stage = { drawScene, drawAmbient, plate: null }
+    const stage = { drawScene, drawAmbient, plate: null, still: false }
     return stage
   }
 
@@ -384,6 +553,11 @@
       g.fillRect(0, 0, W, H)
       vignette(g, W, H, palette.ink, 0.62)
       speckle(g, t, W, H, 220, 'rgba(255,255,255,0.05)', 2)
+    },
+
+    /* The picture or video and nothing else. */
+    plain(g, t, { W, H, stage, scene, palette }) {
+      stage.drawScene(g, scene, t, W, H, palette)
     },
 
     album(g, t, { W, H, stage, scene, palette }) {
@@ -829,20 +1003,76 @@
       g.fillStyle = alpha(palette.accent, 0.08)
       g.fillRect(0, 0, W, H)
       vignette(g, W, H, palette.ink, 0.5)
-      for (let i = 0; i < 64; i += 1) {
-        // Later petals are nearer: bigger, faster and fainter.
-        const near = i / 63
-        const size = 12 + near ** 3 * 44
-        const fall = (hash(i * 3.1) + t * (0.035 + near * 0.05 + hash(i) * 0.02)) % 1
-        const x = ((hash(i * 5.3) + t * (0.012 + near * 0.012)) % 1) * (W + 200) - 100 + Math.sin(t * (0.7 + hash(i + 2) * 0.6) + i) * 46
+      petals(g, t, W, H, palette)
+    },
+
+    showers(g, t, { W, H, stage, scene, palette }) {
+      stage.drawScene(g, scene, t, W, H, palette)
+      g.fillStyle = alpha(palette.ink, 0.24)
+      g.fillRect(0, 0, W, H)
+      vignette(g, W, H, palette.ink, 0.55)
+      // Drops landing on wet ground.
+      g.lineWidth = 2.5
+      for (let i = 0; i < 26; i += 1) {
+        const life = t / (1.1 + hash(i) * 0.9) + hash(i + 30)
+        const seed = i + Math.floor(life) * 27
+        const age = life % 1
+        const deep = hash(seed * 1.7)
+        const r = (18 + deep * 60) * age
+        g.strokeStyle = alpha(palette.light, 0.36 * (1 - age))
+        g.beginPath()
+        g.ellipse(hash(seed * 2.9) * W, H * (0.84 + deep * 0.15), r, r * 0.26, 0, 0, TAU)
+        g.stroke()
+      }
+      petals(g, t, W, H, palette, { count: 52, speed: 2, wind: 2.4 })
+      // Two depths of rain, leaning with the wind.
+      for (const [count, wide, a, long, speed] of [[120, 1.6, 0.2, 60, 1.1], [46, 3, 0.3, 130, 1.7]]) {
+        g.strokeStyle = alpha(palette.light, a)
+        g.lineWidth = wide
+        g.beginPath()
+        for (let i = 0; i < count; i += 1) {
+          const y = ((hash(i * 1.3 + count) + t * (speed + hash(i) * 0.5)) % 1) * (H + 400) - 200
+          const x = hash(i * 4.1 + count) * (W + 260) - 200 + y * 0.12
+          g.moveTo(x, y)
+          g.lineTo(x + long * 0.12, y + long)
+        }
+        g.stroke()
+      }
+    },
+
+    moonlit(g, t, { W, H, stage, scene, palette }) {
+      stage.drawScene(g, scene, t, W, H, palette)
+      if (scene.media) {
+        nightTint(g, W, H, palette, 0.3)
+        const moon = g.createRadialGradient(W * 0.2, 0, 0, W * 0.2, 0, W * 0.6)
+        moon.addColorStop(0, alpha(palette.light, 0.3))
+        moon.addColorStop(1, alpha(palette.light, 0))
+        g.fillStyle = moon
+        g.fillRect(0, 0, W, H)
+      }
+      vignette(g, W, H, palette.ink, 0.6)
+      petals(g, t, W, H, palette, { count: 50, speed: 0.7, wind: 0.8, glow: true })
+    },
+
+    autumn(g, t, { W, H, stage, scene, palette }) {
+      stage.drawScene(g, scene, t, W, H, palette)
+      g.fillStyle = alpha(palette.accent, 0.1)
+      g.fillRect(0, 0, W, H)
+      vignette(g, W, H, palette.ink, 0.55)
+      for (let i = 0; i < 44; i += 1) {
+        const near = i / 43
+        const size = 17 + near ** 3 * 52
+        const fall = (hash(i * 3.7) + t * (0.04 + near * 0.045 + hash(i) * 0.02)) % 1
+        // A leaf rocks from side to side: it tips the way it slides and slows at each end.
+        const rock = t * (1 + hash(i + 2) * 0.7) + i * 1.7
+        const x = ((hash(i * 5.9) + t * (0.01 + near * 0.012)) % 1) * (W + 280) - 140 + Math.sin(rock) * (46 + near * 60)
+        const y = fall * (H + 240) - 120 - Math.abs(Math.sin(rock)) * 22
         g.save()
-        g.translate(x, fall * (H + 160) - 80)
-        g.rotate(t * (hash(i + 7) - 0.5) * 1.8 + i)
-        // Tumbling shows as the petal turning edge on.
-        g.scale(1, 0.35 + 0.65 * Math.abs(Math.sin(t * (0.6 + hash(i + 4)) + i * 2)))
-        g.globalAlpha = 0.92 - near ** 3 * 0.5
-        g.fillStyle = mix(palette.accent, '#ffffff', 0.2 + hash(i + 11) * 0.6)
-        petal(g, size)
+        g.translate(x, y)
+        g.rotate(Math.cos(rock) * 0.75 + hash(i + 7) * TAU + t * (hash(i + 5) - 0.5) * 0.7)
+        g.scale(0.4 + 0.6 * Math.abs(Math.cos(t * (0.35 + hash(i + 4) * 0.6) + i * 2)), 1)
+        g.globalAlpha = 0.96 - near ** 3 * 0.42
+        leaf(g, size, i % 3, leafColor(palette, hash(i + 11)), palette)
         g.restore()
       }
     },
@@ -970,6 +1200,37 @@
       vignette(g, W, H, palette.ink, 0.7)
     },
 
+    /* Drifting forward through the stars. Each starts far away, slides outward and passes, then starts again somewhere else. */
+    space(g, t, { W, H, stage, scene, palette }) {
+      stage.drawScene(g, scene, t, W, H, palette)
+      if (scene.media) {
+        g.fillStyle = alpha(palette.ink, 0.4)
+        g.fillRect(0, 0, W, H)
+      }
+      const speed = 0.075
+      g.save()
+      g.lineCap = 'round'
+      g.strokeStyle = palette.light
+      for (let i = 0; i < 800; i += 1) {
+        const life = t * speed + hash(i + 0.37)
+        const age = life % 1
+        const seed = i + Math.floor(life) * 811
+        const far = 1 - age * 0.97
+        const [dx, dy] = [(hash(seed * 1.31 + 5) - 0.5) * W, (hash(seed * 2.17 + 91) - 0.5) * H]
+        const [x, y] = [W / 2 + dx / far, H / 2 + dy / far]
+        if (x < -20 || x > W + 20 || y < -20 || y > H + 20) continue
+        // A little of the way it just came, so fast stars look smooth and slow ones stay dots.
+        const back = far + speed / 150
+        g.globalAlpha = smooth(0, 0.12, age) * (0.5 + 0.5 * hash(i + 700)) * (0.88 + 0.12 * Math.sin(t * (1.5 + hash(i) * 2) + i))
+        g.lineWidth = (2.6 + 3.2 * age * age) * (0.7 + 0.9 * hash(i + 300) ** 3)
+        g.beginPath()
+        g.moveTo(W / 2 + dx / back, H / 2 + dy / back)
+        g.lineTo(x, y)
+        g.stroke()
+      }
+      g.restore()
+    },
+
     aurora(g, t, { W, H, stage, scene, palette, bass }) {
       stage.drawScene(g, scene, t, W, H, palette)
       if (scene.media) {
@@ -1081,7 +1342,7 @@
   }
 
   /* The brand in a corner, over everything, for the whole song. */
-  const drawWatermark = (g, t, { project, palette, font, W, H }, logo) => {
+  const drawWatermark = (g, { project, palette, font, W, H }, logo) => {
     const mark = project.watermark
     if (!mark || mark.corner === 'none') return
     const picture = logo?.naturalWidth && (mark.show !== 'name' || !project.brand) ? logo : null
@@ -1094,7 +1355,8 @@
     const ph = picture ? picture.naturalHeight * fit : 0
     const gap = picture && name ? size * 0.45 : 0
     g.save()
-    g.globalAlpha = mark.opacity * smooth(0, 0.6, t)
+    // On from the first frame. A song without audio yet is always drawn at 0:00, so a fade-in would hide the mark there.
+    g.globalAlpha = mark.opacity
     g.font = `${font.weight} ${size}px ${font.css}`
     const wide = pw + gap + (name ? g.measureText(name).width : 0)
     const tall = Math.max(ph, name ? size : 0)
@@ -1114,18 +1376,33 @@
     g.restore()
   }
 
+  /* The title lies over the backgrounds, at its own time or else over the start of the song. Songs with an old AI film mark a scene instead.
+     The studio and the bot tools use the same rule, from titleCard in packages/shared. */
+  const titleCard = (project) => {
+    if (project.hideTitle) return null
+    if (project.titleTime && project.duration) {
+      const to = Math.min(project.titleTime.to, project.duration)
+      return { from: Math.max(0, Math.min(project.titleTime.from, to - 1.5)), to }
+    }
+    const shot = (project.shots || []).find((item) => item.kind === 'title')
+    if (shot) return shot
+    return project.duration ? { from: 0, to: Math.min(8, project.duration * 0.12) } : null
+  }
+
   const drawTitle = (g, t, env) => {
-    const { scene, project, palette, font, W } = env
-    const { shot } = scene
-    if (!shot || shot.kind !== 'title' || env.look === 'vinyl') return
-    const centred = project.lyricStyle === 'word-pop' || project.lyricStyle === 'scroll'
-    const first = centred && !shot.from && project.lyrics?.length ? Math.min(...project.lyrics.map((line) => line.w[0]?.fs ?? Infinity)) : Infinity
-    const to = Math.min(shot.to, first === Infinity ? shot.to : firstShow(project, first) + 0.2)
+    const { project, palette, font, W } = env
+    const shot = titleCard(project)
+    if (!shot || env.look === 'vinyl') return
+    const centred = midFrame(project)
+    const first = centred && project.lyrics?.length ? Math.min(...project.lyrics.map((line) => line.w[0]?.fs ?? Infinity)) : Infinity
+    // A title that comes in before the singing leaves in time for the first line. One placed later stays where it was put.
+    const clear = first === Infinity ? Infinity : firstShow(project, first) + 0.2
+    const to = shot.from < clear - 1 ? Math.min(shot.to, clear) : shot.to
     const show = smooth(shot.from + 0.1, shot.from + 0.9, t) * (1 - smooth(to - 0.7, to - 0.05, t))
     if (show <= 0) return
     g.save()
     g.globalAlpha = show
-    const outline = env.look === 'blank' ? alpha(palette.ink, 0.85) : ''
+    const outline = isBare(env.look) ? alpha(palette.ink, 0.85) : ''
     if (!outline) {
       g.fillStyle = alpha(palette.ink, 0.45)
       g.fillRect(0, 0, W, env.H)
@@ -1161,10 +1438,13 @@
   const LONG_BREAK = 7
   const aheadOf = (project) => Math.max(4, 4 * (project.beat || 0.5) + 0.6)
 
-  /* Word pop and the scrolling verse use the middle of the frame, so there the title makes way for the first line. */
+  /* Word pop and the full verse always use the middle of the frame, the others when the user picks Centre.
+     There the title makes way for the first line. */
+  const midFrame = (project) => project.lyricStyle === 'word-pop' || project.lyricStyle === 'scroll' || project.lyricPosition === 'center'
   const firstShow = (project, on) => {
-    const centred = project.lyricStyle === 'word-pop' || project.lyricStyle === 'scroll'
-    return Math.max(on - aheadOf(project), centred && project.shots?.[0]?.kind === 'title' ? Math.min(2.4, on - 1.5) : 0, 0)
+    const centred = midFrame(project)
+    const card = centred ? titleCard(project) : null
+    return Math.max(on - aheadOf(project), card && card.from < 1 ? Math.min(card.from + 2.4, on - 1.5) : 0, 0)
   }
 
   /* Marks the lines that open a section, which is the first line and any line after a long break. */
@@ -1180,16 +1460,37 @@
     return lines
   }
 
-  /* Two-row engine: bouncing ball and colour sweep. */
-  /* show: when a line moves up to be sung. move: how long that takes. It always arrives before the next one sets off. */
-  const planTurns = (lines, first, ahead) => {
-    lines.forEach((line, i) => {
-      const prev = lines[i - 1]
-      line.show = !i ? first() : line.opens ? line.on - ahead : Math.max(prev.show + 0.1, Math.min(line.on - 0.15, prev.end + 0.12))
-    })
-    lines.forEach((line, i) => { line.move = Math.min(0.6, (lines[i + 1]?.show ?? Infinity) - line.show) })
+  /* Every line keeps one place on screen: it fades in there, is sung there and fades out there. Nothing slides.
+     The rows are sung from top to bottom and then from the top again. A finished row takes the next words
+     while another row is being sung, so what comes next can always be read.
+     count: rows on screen. block: how many of them change together.
+     Sets slot, show and fadeIn (arrival), leave and fadeOut (departure) on each line. */
+  const planSlots = (lines, count, block, first, ahead) => {
+    const FADE = 0.28
+    for (let start = 0; start < lines.length;) {
+      let stop = start + 1
+      while (stop < lines.length && !lines[stop].opens) stop += 1
+      const part = lines.slice(start, stop)
+      const open = start ? part[0].on - ahead : first()
+      const over = Math.max(...part.map((line) => line.end)) + 0.5
+      part.forEach((line, n) => Object.assign(line, { slot: n % count, show: open, fadeIn: 0.35, leave: over, fadeOut: 0.3 }))
+      for (let n = count; n < part.length; n += block) {
+        const old = part.slice(n - count, n - count + block)
+        const fresh = part.slice(n, n + block)
+        const done = Math.max(...old.map((line) => line.end))
+        const due = fresh[0].on
+        // Wait until the voice, and the singer's eyes, are on another row. Come sooner when there is little time to read.
+        const calm = Math.max(done + 0.3, part[n - count + block].on + 0.1)
+        const at = Math.min(Math.max(done + 0.1, Math.min(calm, due - 1.6)), due - 0.1)
+        const fade = Math.min(FADE, (due - at) / 2)
+        old.forEach((line) => Object.assign(line, { leave: at, fadeOut: fade }))
+        fresh.forEach((line) => Object.assign(line, { show: at + fade, fadeIn: fade }))
+      }
+      start = stop
+    }
   }
 
+  /* Two-row engine: bouncing ball and colour sweep. */
   const singAlong = (g, project, font, scale, underlay, ball, media) => {
     const palette = project.palette
     const bar = project.bar || {}
@@ -1202,26 +1503,15 @@
     const px = Math.round(full * clamp(1660 / widest, 0.74, 1))
     const face = { font: font.css, px, weight: font.weight }
     const rows = window.SingAlong.splitLines(lines, window.SingAlong.planSplits(g, lines, face))
-    // Two rows scroll up: the top one is sung, the lower one already holds what comes next.
     markSections(rows)
     rows.forEach((row) => { row.on = row.w[0].fs; row.end = row.w[row.w.length - 1].fe })
-    planTurns(rows, () => Math.max(0, rows[0].on - aheadOf(project)), aheadOf(project))
-    rows.forEach((row, i) => {
-      const prev = rows[i - 1]
-      const next = rows[i + 1]
-      const follows = next && !next.opens
-      row.slot = 0
+    if (rows.length) planSlots(rows, 2, 1, () => firstShow(project, rows[0].on), aheadOf(project))
+    const mid = project.lyricPosition === 'center'
+    rows.forEach((row) => {
       row.cd = row.long
-      // The second row of a section arrives with the first. Every later one arrives as the row above it climbs.
-      row.a = row.opens ? row.show : prev.show
-      row.c = follows ? next.show : row.end + 0.5
-      row.flow = {
-        enter: row.opens || prev.opens ? 0.35 : prev.move,
-        turn: row.opens ? null : row.show,
-        move: row.move,
-        leave: follows ? next.show : null,
-        leaveFor: follows ? next.move : 0,
-      }
+      row.a = row.show
+      row.c = row.leave
+      row.still = { in: row.fadeIn, out: row.fadeOut }
     })
     return window.SingAlong.create({
       beat: project.beat || 0.5,
@@ -1237,11 +1527,11 @@
       intro: rows[0]?.long ? { from: 0.6 } : null,
       autoBreaks: { min: 1.5 },
       ball: ball ? undefined : false,
-      scrim: project.templateId === 'blank' ? false : undefined,
+      scrim: needsNoShade(project.templateId) ? false : mid ? 'full' : undefined,
       dust: project.lyricDust || 'dust',
       lead: project.leadIn || 'bar',
       underlay,
-      K: { px, weight: font.weight },
+      K: { px, weight: font.weight, ...(mid ? { slotY: [466, 694], cdY: 254 } : {}) },
       colors: {
         ...window.SingAlong.palette({ ink: palette.ink, light: palette.light, accent: palette.accent }),
         ...(bar.fill ? { meter: [mix(fill, palette.ink, 0.45), fill], meterGlow: alpha(fill, 0.8) } : {}),
@@ -1255,14 +1545,28 @@
     })
   }
 
-  /* One-line-at-a-time engines: now and next, word pop, scrolling verse. */
+  /* Now and next, word pop and full verse. */
   const focusLyrics = (g, project, font, scale, underlay, style, { drawBreaks: breaks, drawTrail }) => {
     const { palette, width: W = 1920, height: H = 1080 } = project
     const sungInk = window.SingAlong.palette({ ink: palette.ink, light: palette.light, accent: palette.accent })
     const lead = project.leadIn || 'bar'
-    const lines = cleanLines(project).map((line) => ({ ...line, a: line.w[0].fs, e: line.w[line.w.length - 1].fe }))
+    /* One size for the whole song, small enough to keep its lines whole. If even the smallest size cannot hold
+       a line, that line is sung over two rows, so no line is ever set smaller than the others. */
+    const SMALLEST = 64
+    const room = W - 180
+    const whole = cleanLines(project)
+    const widthAt = (line, px) => {
+      g.font = `${font.weight} ${px}px ${font.css}`
+      return line.w.reduce((sum, word) => sum + g.measureText(word.w).width + px * 0.28, -px * 0.28)
+    }
+    const evenSize = (px) => Math.floor(Math.max(Math.min(px, SMALLEST), px * Math.min(1, room / Math.max(1, ...whole.map((line) => widthAt(line, px))))))
+    const even = style === 'word-pop' ? 0 : evenSize((style === 'dual-line' ? 118 : 100) * scale)
+    const wide = even ? whole.filter((line) => widthAt(line, even) > room) : []
+    const fitted = wide.length ? window.SingAlong.splitLines(whole, window.SingAlong.planSplits(g, wide, { font: font.css, px: even, weight: font.weight, maxW: room + 40 })) : whole
+    const lines = fitted.map((line) => ({ ...line, a: line.w[0].fs, e: line.w[line.w.length - 1].fe }))
     markSections(lines).forEach((line) => { line.on = line.a; line.end = line.e })
-    planTurns(lines, () => firstShow(project, lines[0].a), aheadOf(project))
+    const [count, block] = style === 'scroll' ? [4, 2] : [2, 1]
+    if (lines.length) planSlots(lines, count, block, () => firstShow(project, lines[0].a), aheadOf(project))
     const cache = new Map()
 
     const layout = (line, px, max, rows = 1) => {
@@ -1307,19 +1611,16 @@
     }
 
     const drawLine = (line, x, y, px, t, opts = {}) => {
-      const { opacity = 1, rows = 1, pop = false, idle = 1, from = 0, grow = 1, shrink = 0 } = opts
+      const { opacity = 1, rows = 1, pop = false, side = 0 } = opts
       if (opacity < 0.01) return
       const lay = layout(line, px, W - 180, rows)
-      g.save()
-      if ((from || shrink) && grow < 1) {
-        // Scale the finished lettering, so it grows evenly instead of being set again at every size.
-        const s = lerp(shrink || layout(line, from, W - 180, rows).size / lay.size, 1, grow)
-        g.translate(x, y)
-        g.scale(s, s)
-        g.translate(-x, -y)
+      if (side) {
+        // Set towards one side, with room left for the lead-in in front of the first word.
+        const half = Math.max(...lay.words.map((word) => word.x + word.w))
+        x += side * Math.max(0, W / 2 - half - 280)
       }
       const height = lay.size * 1.16
-      const run = opts.lead && lead === 'bar' ? window.SingAlong.leadTime(line.gap, line.a - line.show - 0.1, project.beat || 0.5) : 0
+      const run = lead === 'bar' ? window.SingAlong.leadTime(line.gap, line.a - line.show - 0.1, project.beat || 0.5) : 0
       if (run && t > line.a - run && t < line.a + 0.25) {
         const right = x + lay.words[0].x - lay.size * 0.2
         window.SingAlong.leadBar(g, {
@@ -1333,6 +1634,7 @@
           back: alpha(palette.ink, 0.85),
         })
       }
+      drawCue(line, x + lay.words[0].x - lay.size * 0.3, y - ((lay.rows - 1) / 2) * height - lay.size * 0.34, t, opacity)
       g.save()
       g.font = `${font.weight} ${lay.size}px ${font.css}`
       g.textAlign = 'left'
@@ -1352,7 +1654,7 @@
           g.scale(s, s)
           g.translate(-cx, -(wy - lay.size * 0.35))
         }
-        g.globalAlpha = opacity * (t >= word.fs ? 1 : idle)
+        g.globalAlpha = opacity
         if (k < 1) {
           g.lineWidth = lay.size * 0.12
           g.strokeStyle = alpha(palette.ink, 0.85)
@@ -1403,27 +1705,26 @@
         drawTrail(g, { text: word.w, seed: word.fs, x: x + spot.x, y: y + (spot.row - (lay.rows - 1) / 2) * height, w: spot.w, px: lay.size, from: word.fs, to, done: clamp((t - word.fs) / (to - word.fs)), vis: opacity, chorus: line.chorus }, t)
       })
       g.restore()
-      g.restore()
     }
 
-    /* Three dots that go out one by one before the voice returns. */
-    const drawCue = (line, x, y, t) => {
+    /* Three dots in front of the first word that go out one by one before the voice returns. */
+    const drawCue = (line, right, y, t, strength) => {
       if (lead !== 'dots' || line.gap < 3.5) return
       const left = line.a - t
       if (left <= 0 || left > 3) return
+      const step = clamp((right - 20) / 3, 18, 50)
       for (let i = 0; i < 3; i += 1) {
         const on = left > i
-        g.globalAlpha = on ? 1 : 0.2
+        g.globalAlpha = (on ? 1 : 0.2) * strength
         g.fillStyle = palette.ball
         g.beginPath()
-        g.arc(x + (i - 1) * 54, y, on ? 14 + 4 * Math.max(0, 1 - Math.abs(left - i - 1) * 4) : 9, 0, TAU)
+        g.arc(right - step * (i + 0.5), y, step * (on ? 0.28 + 0.07 * Math.max(0, 1 - Math.abs(left - i - 1) * 4) : 0.18), 0, TAU)
         g.fill()
       }
       g.globalAlpha = 1
     }
 
-    // Nothing darkens a background the user picked by colour.
-    const plain = project.templateId === 'blank'
+    const plain = needsNoShade(project.templateId)
     const scrim = (from, strength) => {
       if (plain) return
       const shade = g.createLinearGradient(0, from, 0, H)
@@ -1434,70 +1735,36 @@
       g.fillRect(0, from, W, H - from)
     }
 
+    // Word pop breaks its lines over two rows, so its shared size is the one the longest line needs.
+    const popSize = () => Math.max(SMALLEST, Math.min(140 * scale, ...lines.map((line) => layout(line, 140 * scale, room, 2).size)))
+    // Where each row sits, and how strongly words show before and after their turn.
+    const pitch = 164 * scale
+    const mid = project.lyricPosition === 'center'
+    const plans = {
+      'dual-line': { px: even, y: mid ? [487, 673] : [786, 972], side: mid ? null : [-1, 1], wait: 0.72, done: 0.6, opts: {} },
+      'word-pop': { px: style === 'word-pop' ? popSize() : 0, y: [390, 830], wait: 0.72, done: 0.6, opts: { rows: 2, pop: true } },
+      scroll: { px: even, y: [0, 1, 2, 3].map((i) => 590 + (i - 1.5) * pitch), wait: 0.72, done: 0.5, opts: {} },
+    }
+    const plan = plans[style] || plans.scroll
+
     const render = (_, t) => {
-      let index = -1
-      for (let i = 0; i < lines.length && lines[i].show <= t; i += 1) index = i
-      const line = lines[index]
-      const next = lines[index + 1]
-      const ended = line ? smooth(line.e + 0.5, line.e + 0.9, t) : 1
-      const enter = line ? smooth(line.show, line.show + 0.35, t) : 0
-      const leaving = 1 - (next && !next.long ? 0 : ended)
-      // The words stay lit from line to line. They only fade as a section opens or ends.
-      const stay = line ? (line.opens ? enter : 1) * leaving : 0
-      const moved = !line || line.opens ? 1 : smooth(line.show, line.show + line.move, t)
-
-      if (style === 'dual-line') {
-        if (stay > 0) scrim(H * 0.52, 0.62 * stay)
-        underlay(g, t)
-        breaks(g, t)
-        if (!line) return
-        const big = 118 * scale
-        const small = 68 * scale
-        // The sung line lifts away, the waiting line rises and grows into its place, and a new one comes in below.
-        if (!line.opens) drawLine(lines[index - 1], W / 2, 850 - moved * big, big, t, { opacity: stay * (1 - smooth(0, 0.75, moved)) })
-        drawLine(line, W / 2, lerp(1000, 850, moved), big, t, { opacity: stay * lerp(0.8, 1, moved), from: small, grow: moved, lead: true })
-        if (next && !next.long) drawLine(next, W / 2, 1000 + (1 - moved) * 50, small, t, { opacity: stay * 0.8 * smooth(0.3, 1, moved) })
-        drawCue(line, W / 2, 690, t)
-        return
-      }
-
-      if (style === 'word-pop') {
-        if (stay > 0 && !plain) {
-          g.fillStyle = alpha(palette.ink, 0.34 * stay)
+      const shown = lines
+        .map((line) => ({ line, vis: smooth(line.show, line.show + line.fadeIn, t) * (1 - smooth(line.leave, line.leave + line.fadeOut, t)) }))
+        .filter((item) => item.vis > 0)
+      const stay = Math.max(0, ...shown.map((item) => item.vis))
+      if (stay > 0) {
+        if (style === 'dual-line' && !mid) scrim(H * 0.52, 0.62 * stay)
+        else if (!plain) {
+          g.fillStyle = alpha(palette.ink, (style === 'scroll' ? 0.5 : 0.34) * stay)
           g.fillRect(0, 0, W, H)
         }
-        underlay(g, t)
-        breaks(g, t)
-        if (!line) return
-        // The next line waits as a small copy of itself, so the whole block grows into place.
-        const px = 164 * scale
-        const big = { rows: 3, pop: true, idle: 0.8 }
-        const small = (item) => ({ ...big, shrink: layout(item, px, W - 180, 3).rows > 2 ? 0.36 : 0.42 })
-        if (!line.opens) drawLine(lines[index - 1], W / 2, 610 - 220 * moved, px, t, { ...big, opacity: stay * (1 - smooth(0, 0.6, moved)) })
-        drawLine(line, W / 2, lerp(970, 610, moved), px, t, { ...small(line), opacity: stay, grow: moved, lead: true })
-        if (next && !next.long) drawLine(next, W / 2, 970 + (1 - moved) * 50, px, t, { ...small(next), opacity: stay * smooth(0.3, 1, moved), grow: 0 })
-        drawCue(line, W / 2, 330, t)
-        return
-      }
-
-      const visible = stay
-      if (visible > 0 && !plain) {
-        g.fillStyle = alpha(palette.ink, 0.5 * visible)
-        g.fillRect(0, 0, W, H)
       }
       underlay(g, t)
       breaks(g, t)
-      if (!line) return
-      const pitch = 148 * scale
-      const at = index - 1 + moved
-      for (let i = Math.max(0, index - 4); i <= Math.min(lines.length - 1, index + 5); i += 1) {
-        const off = i - at
-        const near = clamp(1 - Math.abs(off))
-        // Lines still to come stay easy to read. Lines already sung step back.
-        const fade = off < 0 ? clamp(1.05 + off * 0.3) * lerp(1, 0.55, clamp(-off)) : clamp(1.05 - off * 0.15)
-        drawLine(lines[i], W / 2, 590 + off * pitch, 100 * scale, t, { from: 82 * scale, grow: near, opacity: visible * fade * lerp(off < 0 ? 0.55 : 0.8, 1, near), lead: i === index })
-      }
-      drawCue(line, W / 2, 590 - pitch * 1.05, t)
+      shown.forEach(({ line, vis }) => {
+        const lit = lerp(plan.wait, 1, smooth(line.a - 0.5, line.a - 0.1, t)) * lerp(1, plan.done, smooth(line.e + 0.1, line.e + 0.6, t))
+        drawLine(line, W / 2, plan.y[line.slot], plan.px, t, { ...plan.opts, side: plan.side?.[line.slot], opacity: vis * lit })
+      })
     }
 
     return { render }
@@ -1604,10 +1871,11 @@
         }
         ctx.globalAlpha = 1
         stage.plate = plates[look] || null
+        stage.still = look === 'plain'
         looks[look](ctx, t, env)
         drawTitle(ctx, t, env)
         lyrics?.render(ctx, t)
-        drawWatermark(ctx, t, env, media.get(project.bar?.logo))
+        drawWatermark(ctx, env, media.get(project.bar?.logo))
       }
 
       /* Exact: seek every clip to the frame. For stills, scrubbing and export. */
@@ -1633,7 +1901,7 @@
         const old = project
         project = next
         const loading = loadAssets()
-        const keys = ['templateId', 'lyrics', 'lyricStyle', 'lyricFont', 'lyricScale', 'lyricDust', 'leadIn', 'palette', 'brand', 'bar', 'shots', 'title', 'beat']
+        const keys = ['templateId', 'lyrics', 'lyricStyle', 'lyricFont', 'lyricScale', 'lyricPosition', 'lyricDust', 'leadIn', 'palette', 'brand', 'bar', 'shots', 'title', 'hideTitle', 'titleTime', 'duration', 'beat']
         if (keys.some((key) => old[key] !== next[key])) await buildLyrics()
         await loading
       }

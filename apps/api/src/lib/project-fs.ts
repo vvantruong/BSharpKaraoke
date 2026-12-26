@@ -2,17 +2,78 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { and, eq, sql } from 'drizzle-orm'
 import type { ProjectDoc } from '@bsharp/shared'
-import { defaultEqualizer, defaultPalette } from '@bsharp/shared'
+import { defaultEqualizer, defaultPalette, liftTitle } from '@bsharp/shared'
 import { db } from '../db/client.js'
 import { lyricDocs, projects } from '../db/schema.js'
 import { env } from '../env.js'
+import { HttpError } from './errors.js'
 import { newId } from './ids.js'
 
 export const projectDir = (userId: string, projectId: string) =>
   path.join(env.dataDir, 'users', userId, 'projects', projectId)
 
+/** Inside a project's media subfolder: the app's own copies, apart from the files the owner puts there. */
+export const STORE = 'Studio files'
+
+/* An unplugged drive must stop the save, not fill the computer's own disk. */
+export const mediaReady = () => fs.mkdir(env.mediaDir, { recursive: true }).then(() => undefined, () => {
+  throw new HttpError(503, `The media folder ${env.mediaDir} cannot be reached. Connect its drive and try again.`)
+})
+
+export const storeDir = (folder: string) => path.join(env.mediaDir, folder, STORE)
+
+/* What each linked folder in a project leads to. Everything else in the project keeps using plain relative paths. */
+const links = (store: string) => ({ assets: store, exports: path.join(store, 'exports') })
+
+const linkStore = async (dir: string, projectId: string) => {
+  const { mediaFolder } = await loadProjectRow(projectId)
+  if (!mediaFolder) return
+  await mediaReady()
+  await fs.mkdir(dir, { recursive: true })
+  for (const [name, target] of Object.entries(links(storeDir(mediaFolder)))) {
+    await fs.mkdir(target, { recursive: true })
+    // A folder that is already there stays in use until the app next starts and moves it.
+    await fs.symlink(target, path.join(dir, name)).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'EEXIST') throw error })
+  }
+}
+
+const listFiles = async (dir: string) => {
+  const items = await fs.readdir(dir, { withFileTypes: true, recursive: true })
+  return Promise.all(items.filter((item) => item.isFile()).map(async (item) => {
+    const file = path.join(item.parentPath, item.name)
+    return { rel: path.relative(dir, file), size: (await fs.stat(file)).size }
+  }))
+}
+
+/* Move a project's files into its media subfolder. The old copy only goes once every file is confirmed in the new place. */
+export const moveToStore = async (userId: string, projectId: string, folder: string) => {
+  const dir = projectDir(userId, projectId)
+  for (const [name, target] of Object.entries(links(storeDir(folder)))) {
+    const place = path.join(dir, name)
+    const now = await fs.lstat(place).catch(() => null)
+    if (!now || (now.isSymbolicLink() && await fs.readlink(place) === target)) continue
+    const files = await listFiles(place)
+    await fs.cp(await fs.realpath(place), target, { recursive: true, preserveTimestamps: true })
+    for (const file of files) {
+      const { size } = await fs.stat(path.join(target, file.rel))
+      if (size !== file.size) throw new Error(`${file.rel} was not copied in full`)
+    }
+    const old = `${place}.moved`
+    await fs.rename(place, old)
+    await fs.symlink(target, place)
+    // For a link this removes the link alone, so files in an earlier media folder stay there.
+    await fs.rm(old, { recursive: true, force: true })
+  }
+}
+
+export const removeProjectFiles = async (userId: string, projectId: string, folder: string | null) => {
+  await fs.rm(projectDir(userId, projectId), { recursive: true, force: true })
+  if (env.assetsInMedia && folder) await fs.rm(storeDir(folder), { recursive: true, force: true })
+}
+
 export const ensureProjectDir = async (userId: string, projectId: string) => {
   const dir = projectDir(userId, projectId)
+  if (env.assetsInMedia) await linkStore(dir, projectId)
   await fs.mkdir(path.join(dir, 'assets/audio'), { recursive: true })
   await fs.mkdir(path.join(dir, 'assets/stills'), { recursive: true })
   await fs.mkdir(path.join(dir, 'assets/clips'), { recursive: true })
@@ -39,6 +100,7 @@ export const blankDoc = (title: string, artist: string, language: string): Proje
   lyricStyle: 'bounce-ball',
   lyricFont: 'sans',
   lyricScale: 1,
+  lyricPosition: 'bottom',
   lyricDust: 'dust',
   leadIn: 'bar',
   equalizer: defaultEqualizer,
@@ -65,9 +127,9 @@ const readDiskDoc = async (userId: string, projectId: string) => {
 
 export const readProjectDoc = async (userId: string, projectId: string): Promise<ProjectDoc> => {
   const row = await loadProjectRow(projectId)
-  if (row.doc) return row.doc as ProjectDoc
+  if (row.doc) return liftTitle(row.doc as ProjectDoc)
   try {
-    const doc = await readDiskDoc(userId, projectId)
+    const doc = liftTitle(await readDiskDoc(userId, projectId))
     await writeProjectDoc(userId, projectId, doc)
     return doc
   } catch {

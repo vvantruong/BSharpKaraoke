@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { AudioPanel } from '@/studio/AudioPanel'
+import { CropDialog } from '@/studio/CropDialog'
 import { ExportDialog } from '@/studio/ExportDialog'
 import { LyricsPanel, type WordPick } from '@/studio/LyricsPanel'
 import { Preview } from '@/studio/Preview'
@@ -41,6 +42,7 @@ const Workspace = ({ id }: { id: string }) => {
   const [tab, setTab] = useState<Tab | null>(null)
   const [pick, setPick] = useState<WordPick>(null)
   const [scene, setScene] = useState<string | null>(null)
+  const [cropping, setCropping] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
   const features = useQuery({ queryKey: ['features'], queryFn: () => api<{ ai: boolean }>('/api/features'), staleTime: Infinity })
   const ai = Boolean(features.data?.ai)
@@ -62,12 +64,13 @@ const Workspace = ({ id }: { id: string }) => {
   // A picked word or scene belongs to the original.
   useEffect(() => { setPick(null); setScene(null) }, [studio.version?.id])
 
-  const state = useRef({ studio, scene })
-  state.current = { studio, scene }
+  const state = useRef({ studio, scene, cropping })
+  state.current = { studio, scene, cropping }
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
       if (typing(event.target)) return
-      const { studio: now, scene: chosen } = state.current
+      const { studio: now, scene: chosen, cropping: busy } = state.current
+      if (busy) return
       if (event.code === 'Space' && !(event.target instanceof HTMLInputElement)) {
         event.preventDefault()
         transport.toggle()
@@ -136,13 +139,13 @@ const Workspace = ({ id }: { id: string }) => {
           {version ? <VersionPanel key={version.id} studio={studio} transport={transport} version={version} /> : null}
           {!version && tab === 'audio' ? <AudioPanel studio={studio} onNext={() => setTab('lyrics')} /> : null}
           {!version && tab === 'lyrics' ? <LyricsPanel studio={studio} transport={transport} ai={ai} pick={pick} onPick={pickWord} /> : null}
-          {!version && tab === 'scenes' ? <ScenePanel studio={studio} transport={transport} selected={scene} onSelect={pickScene} /> : null}
+          {!version && tab === 'scenes' ? <ScenePanel studio={studio} transport={transport} selected={scene} onSelect={pickScene} onCrop={setCropping} /> : null}
           {!version && tab === 'style' ? <StylePanel studio={studio} transport={transport} ai={ai} /> : null}
           {!version && tab === 'equalizer' ? <EqualizerPanel studio={studio} /> : null}
         </aside>
         <main className="flex min-w-0 flex-1 flex-col">
           <div className="h-[calc(100vw*9/16+5.5rem)] max-h-[70vh] min-h-0 lg:h-auto lg:max-h-none lg:flex-1"><Preview studio={studio} transport={transport} /></div>
-          <Timeline studio={studio} transport={transport} pick={version ? null : pick} onPick={pickWord} scene={version ? null : scene} onScene={pickScene} />
+          <Timeline studio={studio} transport={transport} pick={version ? null : pick} onPick={pickWord} scene={version ? null : scene} onScene={pickScene} onTitle={() => { if (!version) setTab('style') }} onCrop={setCropping} />
         </main>
       </div>
 
@@ -153,6 +156,7 @@ const Workspace = ({ id }: { id: string }) => {
           <Button variant="ghost" size="icon" className="size-8" aria-label="Dismiss" onClick={studio.dismiss}><XMarkIcon className="size-5" /></Button>
         </div>
       ) : null}
+      <CropDialog studio={studio} sceneId={version ? null : cropping} onClose={() => setCropping(null)} />
       <ExportDialog studio={studio} open={exporting} onClose={() => setExporting(false)} />
     </div>
   )

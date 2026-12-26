@@ -9,7 +9,7 @@ import { agentKeys, assets, jobs, projects } from './db/schema.js'
 import { createAgentKey, readLink, signLink } from './lib/agents.js'
 import { HttpError } from './lib/errors.js'
 import { newId, slugify } from './lib/ids.js'
-import { MAX_UPLOAD, mimeOf, storeMedia } from './lib/media.js'
+import { MAX_UPLOAD, TOO_LARGE, mimeOf, storeMedia } from './lib/media.js'
 import { addFromMedia, listMedia, readMediaText, roleTypes } from './lib/media-folder.js'
 import { projectDir, readProjectDoc } from './lib/project-fs.js'
 import { loadSongVersion } from './lib/song-versions.js'
@@ -73,7 +73,7 @@ export const agentRoutes = async (app: FastifyInstance) => {
       const name = [row.title, version?.subtitle].filter((part) => part).map((part) => slugify(part as string)).join('-')
       const files = job.type === 'preview'
         ? (job.params as { times: number[] }).times.map((_, n) => ({ path: `${job.resultPath}/${n}.jpg`, name: `${name}-${n + 1}.jpg` }))
-        : [{ path: job.resultPath, name: `${name}.mp4` }]
+        : [{ path: job.resultPath, name: `${name}${path.extname(job.resultPath)}` }]
       return { expires, tokens: files.map((file) => signLink({ ...base, expires, kind: 'download', ...file })) }
     }
 
@@ -139,7 +139,7 @@ export const agentRoutes = async (app: FastifyInstance) => {
     const limit = new Transform({
       transform(chunk: Buffer, _encoding, done) {
         size += chunk.length
-        done(size > MAX_UPLOAD ? new HttpError(413, 'That file is larger than 500 MB') : null, chunk)
+        done(size > MAX_UPLOAD ? new HttpError(413, `That file ${TOO_LARGE}`) : null, chunk)
       },
     })
     const body = request.body as Readable

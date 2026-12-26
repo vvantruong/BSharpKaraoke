@@ -6,9 +6,11 @@ import { db } from '../db/client.js'
 import { assets, projects } from '../db/schema.js'
 import { env } from '../env.js'
 import { HttpError } from './errors.js'
-import { MAX_UPLOAD, mimeOf, storeMedia } from './media.js'
+import { MAX_UPLOAD, TOO_LARGE, mimeOf, storeMedia } from './media.js'
+import { mediaReady, moveToStore, STORE } from './project-fs.js'
 
-/* One folder the owner fills in Finder, with a subfolder for each project. The app only ever reads the files. */
+/* One folder the owner fills in Finder, with a subfolder for each project. The app only reads those files.
+   With ASSETS_IN_MEDIA it also keeps its own copies there, under "Studio files". */
 
 type Project = typeof projects.$inferSelect
 export type MediaRole = 'song' | 'vocal' | 'instrumental' | 'background' | 'logo'
@@ -31,7 +33,7 @@ const folderName = (title: string) =>
   title.normalize('NFC').replace(/[/\\:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 80).trim() || 'Untitled'
 
 const subfolders = async () => {
-  await fs.mkdir(env.mediaDir, { recursive: true })
+  await mediaReady()
   return (await fs.readdir(env.mediaDir, { withFileTypes: true })).filter((item) => item.isDirectory() && !item.name.startsWith('.')).map((item) => item.name)
 }
 
@@ -56,12 +58,23 @@ export const claimMediaFolder = async (projectId: string, title: string, wanted?
 
 /* When the app starts, every project gets its subfolder, including ones made before this or whose folder was removed. */
 export const claimMissingFolders = async () => {
-  const rows = await db.select({ id: projects.id, title: projects.title, folder: projects.mediaFolder }).from(projects).orderBy(projects.createdAt)
-  await fs.mkdir(env.mediaDir, { recursive: true })
+  const rows = await db.select({ id: projects.id, ownerId: projects.ownerId, title: projects.title, folder: projects.mediaFolder }).from(projects).orderBy(projects.createdAt)
+  await mediaReady()
+  await copyGuide()
   for (const row of rows) {
     if (row.folder) await fs.mkdir(path.join(env.mediaDir, row.folder), { recursive: true })
-    else await claimMediaFolder(row.id, row.title)
+    const folder = row.folder || await claimMediaFolder(row.id, row.title)
+    if (env.assetsInMedia) await moveToStore(row.ownerId, row.id, folder).catch((error) => console.error(`Could not move the files of "${row.title}" to the media folder, so they stay where they are:`, error))
   }
+}
+
+/* Agents read the guide from the media folder, so one kept elsewhere gets the latest copy. */
+const copyGuide = async () => {
+  const guide = path.join(env.root, 'media/BOT-GUIDE.md')
+  const copy = path.join(env.mediaDir, 'BOT-GUIDE.md')
+  if (guide === copy) return
+  const [latest, had] = await Promise.all([fs.stat(guide).catch(() => null), fs.stat(copy).catch(() => null)])
+  if (latest && (!had || had.mtimeMs < latest.mtimeMs)) await fs.copyFile(guide, copy)
 }
 
 /* Everything in the folder, except what belongs to other people's projects. */
@@ -75,7 +88,7 @@ export const listMedia = async (ownerId: string) => {
     const items = await fs.readdir(path.join(env.mediaDir, folder), { withFileTypes: true }).catch(() => [])
     const files = []
     for (const item of items.sort((a, b) => a.name.localeCompare(b.name))) {
-      if (item.name.startsWith('.')) continue
+      if (item.name.startsWith('.') || (depth === 1 && item.name === STORE)) continue
       const rel = path.join(folder, item.name)
       // Links are neither files nor folders here, so nothing outside is ever reached.
       if (item.isDirectory() && folder && depth < MAX_DEPTH) files.push(...await walk(rel, song, depth + 1))
@@ -138,7 +151,7 @@ export const addFromMedia = async (row: Project, given: string, role: string, ve
   if (!roleTypes[role].test(mimeOf(given))) throw new HttpError(400, `${path.basename(given)} cannot be used as ${role}`)
   const { handle, size, name } = await openMedia(row.ownerId, given)
   try {
-    if (size > MAX_UPLOAD) throw new HttpError(413, `${name} is larger than 500 MB`)
+    if (size > MAX_UPLOAD) throw new HttpError(413, `${name} ${TOO_LARGE}`)
     return await storeMedia(row, { stream: handle.createReadStream({ autoClose: false }), isCut: () => false, filename: name, mimetype: '', role, versionId })
   } finally {
     await handle.close()

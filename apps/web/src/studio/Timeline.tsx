@@ -1,7 +1,7 @@
-import { ArrowUturnLeftIcon, ArrowUturnRightIcon, MagnifyingGlassMinusIcon, MagnifyingGlassPlusIcon } from '@heroicons/react/24/outline'
+import { ArrowUturnLeftIcon, ArrowUturnRightIcon, MagnifyingGlassMinusIcon, MagnifyingGlassPlusIcon, ViewfinderCircleIcon } from '@heroicons/react/24/outline'
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import type { LyricLine, ProjectDoc, Shot } from '@bsharp/shared'
+import { MIN_TITLE, r2, titleCard, type LyricLine, type ProjectDoc, type Shot, type TitleTime } from '@bsharp/shared'
 import { Button } from '@/components/ui/button'
 import { api, clock } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -9,7 +9,7 @@ import { LINE_TYPE, type WordPick } from './LyricsPanel'
 import { dragWord, lineEnd, lineStart, needsCheck, placeLine, slideLine, type WordEdge } from './lyrics-edit'
 import { hasFiles } from './parts'
 import { MEDIA_TYPE, Thumb } from './ScenePanel'
-import { moveCut, moveScene, patchScene, sceneAt } from './scenes'
+import { dragStrip, patchScene, sceneNumber, type StripEdge } from './scenes'
 import type { Transport } from './transport'
 import type { Studio } from './useStudio'
 
@@ -20,6 +20,8 @@ type Props = {
   onPick: (pick: WordPick) => void
   scene: string | null
   onScene: (id: string | null) => void
+  onTitle: () => void
+  onCrop: (id: string) => void
 }
 
 const LABEL = 92
@@ -44,10 +46,11 @@ const track = (event: ReactPointerEvent, move: (dx: number, event: PointerEvent)
   window.addEventListener('pointercancel', onUp)
 }
 
-export const Timeline = ({ studio, transport, pick, onPick, scene, onScene }: Props) => {
+export const Timeline = ({ studio, transport, pick, onPick, scene, onScene, onTitle, onCrop }: Props) => {
   const doc = studio.doc as ProjectDoc
   const { lyrics, shots } = doc
   const duration = doc.duration || shots[shots.length - 1]?.to || 0
+  const section = useRef<HTMLElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const head = useRef<HTMLDivElement>(null)
@@ -59,6 +62,7 @@ export const Timeline = ({ studio, transport, pick, onPick, scene, onScene }: Pr
   const [snap, setSnap] = useState(true)
   const [ripple, setRipple] = useState(false)
   const [target, setTarget] = useState<string | null>(null)
+  const [held, setHeld] = useState<string | null>(null)
   const [ghost, setGhost] = useState<number | null>(null)
   const locked = studio.lyricsLocked
   const stem = doc.vocalStem ? 'vocal' : 'backing'
@@ -158,6 +162,33 @@ export const Timeline = ({ studio, transport, pick, onPick, scene, onScene }: Pr
     requestAnimationFrame(() => { if (el) el.scrollLeft = away.current ? middle * value - half : transport.time * value - Math.min(Math.max(x, 60), el.clientWidth / 2) })
   }
 
+  /* The wheel slides along the song, and zooms with Ctrl or Cmd held. React's own wheel handler cannot stop the
+     browser from zooming the page, so this listens directly. */
+  const onWheel = useRef<(event: WheelEvent) => void>(() => undefined)
+  onWheel.current = (event) => {
+    const el = scroller.current
+    if (!el) return
+    if (event.ctrlKey || event.metaKey) {
+      event.preventDefault()
+      if (event.deltaY) zoom(pps * (event.deltaY > 0 ? 0.88 : 1.14))
+      return
+    }
+    // Wheels count in pixels, lines or pages. A trackpad's sideways swipe wins over its small up and down drift.
+    const unit = event.deltaMode === 1 ? 32 : event.deltaMode === 2 ? el.clientWidth : 1
+    const by = (Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY) * unit
+    if (!by) return
+    event.preventDefault()
+    away.current = true
+    el.scrollLeft += by
+  }
+  useEffect(() => {
+    const el = section.current
+    if (!el) return
+    const turn = (event: WheelEvent) => onWheel.current(event)
+    el.addEventListener('wheel', turn, { passive: false })
+    return () => el.removeEventListener('wheel', turn)
+  }, [])
+
   const timeAt = (clientX: number) => {
     const el = scroller.current
     if (!el) return 0
@@ -223,35 +254,76 @@ export const Timeline = ({ studio, transport, pick, onPick, scene, onScene }: Pr
     })
   }
 
-  const grabScene = (event: ReactPointerEvent, index: number) => {
-    if (event.button) return
-    const id = shots[index].id
-    let to = index
-    track(event, (_, next) => {
-      to = sceneAt(shots, timeAt(next.clientX))
-      setTarget(to === index ? null : shots[to].id)
-    }, (moved, up) => {
-      setTarget(null)
-      onScene(id)
-      if (moved && to !== index) studio.change({ shots: moveScene(shots, index, to, duration) })
-      else if (!moved && !transport.playing) transport.seek(timeAt(up.clientX))
-    })
-  }
-
-  const grabCut = (event: ReactPointerEvent, index: number) => {
+  /* Drag a picture to move it, or one of its ends to change how long it shows. */
+  const grabStrip = (event: ReactPointerEvent, shot: Shot, edge: StripEdge) => {
     event.stopPropagation()
     if (event.button) return
     const base = shots
-    const key = `cut-${index}-${event.timeStamp}`
-    const starts = lyrics.map(lineStart)
+    const length = shot.to - shot.from
+    const origin = edge === 'end' ? shot.to : shot.from
+    const others = base.filter((item) => item.plate && item.id !== shot.id).flatMap((item) => [item.from, item.to])
+    const points = [0, duration, ...others, ...lyrics.map(lineStart), transport.time]
+    const key = `strip-${edge}-${event.timeStamp}`
+    const near = (time: number) => (snap ? points.reduce<number | null>((best, point) => {
+      const gap = Math.abs(point - time)
+      return gap < 7 / pps && (best === null || gap < Math.abs(best - time)) ? point : best
+    }, null) : null)
     track(event, (dx) => {
-      let time = base[index].from + dx / pps
-      if (snap) {
-        const near = [...starts, transport.time].find((point) => Math.abs(point - time) < 7 / pps)
-        if (near !== undefined) time = near
-      }
-      studio.change({ shots: moveCut(base, index, time, duration) }, key)
+      if (!shot.plate) return
+      let time = origin + dx / pps
+      const start = near(time)
+      const end = edge === 'move' ? near(time + length) : null
+      if (start !== null) time = start
+      else if (end !== null) time = end - length
+      setHeld(shot.id)
+      studio.change({ shots: dragStrip(base, shot.id, edge, time, duration) }, key)
+    }, (moved, up) => {
+      setHeld(null)
+      onScene(shot.id)
+      if (!moved && edge === 'move' && !transport.playing) transport.seek(timeAt(up.clientX))
+      if (moved && edge === 'move' && shot.plate && length > duration - 0.05) studio.say('This picture fills the whole song. Drag one of its ends in first, then you can move it.')
     })
+  }
+  const nudgeStrip = (event: React.KeyboardEvent, shot: Shot) => {
+    if (event.key === 'Enter') onScene(shot.id)
+    const by = event.key === 'ArrowLeft' ? -0.1 : event.key === 'ArrowRight' ? 0.1 : 0
+    if (!by || !shot.plate) return
+    event.preventDefault()
+    studio.change({ shots: event.shiftKey ? dragStrip(shots, shot.id, 'end', shot.to + by, duration) : dragStrip(shots, shot.id, 'move', shot.from + by, duration) }, `strip-nudge-${shot.id}`)
+  }
+
+  // The vinyl look prints the title for the whole song, and an AI film draws its own.
+  const card = doc.templateId === 'vinyl' || doc.filmSource === 'ai' ? null : titleCard(doc)
+  const placeTitle = (base: TitleTime, edge: WordEdge, by: number): TitleTime => {
+    const { from, to } = base
+    const next = edge === 'start' ? { from: Math.max(0, Math.min(to - MIN_TITLE, from + by)), to }
+      : edge === 'end' ? { from, to: Math.min(duration, Math.max(from + MIN_TITLE, to + by)) }
+        : { from: from + Math.max(-from, Math.min(duration - to, by)), to: to + Math.max(-from, Math.min(duration - to, by)) }
+    return { from: r2(next.from), to: r2(next.to) }
+  }
+  const grabTitle = (event: ReactPointerEvent, edge: WordEdge) => {
+    event.stopPropagation()
+    if (event.button || !card) return
+    const base = card
+    const held = edge === 'end' ? base.to : base.from
+    const points = [...shots.map((shot) => shot.from), ...lyrics.map(lineStart), transport.time]
+    const key = `title-${edge}-${event.timeStamp}`
+    track(event, (dx) => {
+      const time = held + dx / pps
+      const near = snap ? points.find((point) => Math.abs(point - time) < 7 / pps) : undefined
+      studio.change({ titleTime: placeTitle(base, edge, (near ?? time) - held) }, key)
+    }, (moved) => {
+      if (moved) return
+      onTitle()
+      if (!transport.playing) transport.seek(base.from + Math.min(1.2, (base.to - base.from) / 2))
+    })
+  }
+  const nudgeTitle = (event: React.KeyboardEvent) => {
+    if (event.key === 'Enter') onTitle()
+    const by = event.key === 'ArrowLeft' ? -0.1 : event.key === 'ArrowRight' ? 0.1 : 0
+    if (!by || !card) return
+    event.preventDefault()
+    studio.change({ titleTime: placeTitle(card, event.shiftKey ? 'end' : 'move', by) }, 'title-nudge')
   }
 
   // An upload takes a while, and the scenes may have changed by the time it lands.
@@ -264,7 +336,7 @@ export const Timeline = ({ studio, transport, pick, onPick, scene, onScene }: Pr
     let asset: string | undefined = event.dataTransfer.getData(MEDIA_TYPE)
     if (!asset && event.dataTransfer.files.length) asset = (await studio.addFiles(Array.from(event.dataTransfer.files), 'media'))?.[0]
     if (!asset) return
-    studio.change({ shots: patchScene(latestShots.current, shot.id, { plate: asset, clipStart: 0 }) })
+    studio.change({ shots: patchScene(latestShots.current, shot.id, { plate: asset, clipStart: 0, ...(shot.plate === asset ? {} : { crop: undefined }) }) })
     onScene(shot.id)
   }
 
@@ -305,7 +377,7 @@ export const Timeline = ({ studio, transport, pick, onPick, scene, onScene }: Pr
   const label = 'sticky left-0 z-20 flex shrink-0 items-center border-r border-line bg-panel pl-3 text-xs text-mute'
 
   return (
-    <section aria-label="Timeline" className="flex shrink-0 flex-col border-t border-line bg-panel select-none">
+    <section ref={section} aria-label="Timeline" className="flex shrink-0 flex-col border-t border-line bg-panel select-none">
       <div className="flex h-10 cursor-grab touch-none items-center gap-1 px-2 text-[13px] active:cursor-grabbing" onPointerDown={(event) => { if (!(event.target as Element).closest('button, label')) pan(event) }}>
         <Button variant="ghost" size="icon" className="size-8" aria-label="Undo" title="Undo" disabled={!studio.canUndo || locked} onClick={studio.undo}><ArrowUturnLeftIcon className="size-4" /></Button>
         <Button variant="ghost" size="icon" className="size-8" aria-label="Redo" title="Redo" disabled={!studio.canRedo || locked} onClick={studio.redo}><ArrowUturnRightIcon className="size-4" /></Button>
@@ -317,7 +389,7 @@ export const Timeline = ({ studio, transport, pick, onPick, scene, onScene }: Pr
           <Button variant="ghost" size="icon" className="size-8" aria-label="Zoom in" onClick={() => zoom(pps * 1.5)}><MagnifyingGlassPlusIcon className="size-4" /></Button>
         </div>
       </div>
-      <div ref={scroller} className="relative overflow-x-auto overflow-y-hidden overscroll-x-contain" onWheel={(event) => { if (event.ctrlKey || event.metaKey) zoom(pps * (event.deltaY > 0 ? 0.88 : 1.14)) }}>
+      <div ref={scroller} className="relative overflow-x-auto overflow-y-hidden overscroll-x-contain">
         <div className="relative" style={{ width: width + LABEL }}>
           <div className="flex h-6">
             <div className={label} style={{ width: LABEL }} />
@@ -326,25 +398,54 @@ export const Timeline = ({ studio, transport, pick, onPick, scene, onScene }: Pr
             </div>
           </div>
 
+          {card ? (
+            <div className="flex h-8">
+              <div className={label} style={{ width: LABEL }}>Title</div>
+              <div className="relative flex-1">
+                <button type="button" aria-label={`Title card, ${clock(card.from)} to ${clock(card.to)}. Arrow keys move it, with Shift they change its length.`} title="Drag to move the title card, drag an end to change how long it shows"
+                  className="absolute inset-y-1 cursor-grab touch-none overflow-hidden rounded-md bg-text/15 px-2 text-left text-xs whitespace-nowrap hover:bg-text/25 active:cursor-grabbing"
+                  style={{ left: card.from * pps, width: Math.max(6, (card.to - card.from) * pps) }}
+                  onPointerDown={(event) => grabTitle(event, 'move')} onKeyDown={nudgeTitle}>
+                  {(card.to - card.from) * pps > 40 ? <span className="sticky left-[98px]">{doc.title}</span> : null}
+                  <span className="absolute inset-y-0 left-0 w-1.5 cursor-col-resize border-l-2 border-text/60" onPointerDown={(event) => grabTitle(event, 'start')} />
+                  <span className="absolute inset-y-0 right-0 w-2 cursor-col-resize border-r-2 border-text/60" onPointerDown={(event) => grabTitle(event, 'end')} />
+                </button>
+              </div>
+            </div>
+          ) : null}
+
           <div className="flex h-14">
             <div className={label} style={{ width: LABEL }}>Backgrounds</div>
             <div className="relative flex-1">
-              {duration ? shots.map((shot, i) => {
+              {duration ? shots.map((shot) => {
                 const asset = studio.media.find((item) => item.id === shot.plate)
                 const w = (shot.to - shot.from) * pps
+                const number = sceneNumber(shots, shot)
+                const times = `${clock(shot.from)} to ${clock(shot.to)}`
                 return (
                   <div key={shot.id} className="absolute inset-y-1" style={{ left: shot.from * pps, width: Math.max(2, w - 2) }}
                     onDragOver={(event) => { if (event.dataTransfer.types.includes(MEDIA_TYPE) || hasFiles(event)) { event.preventDefault(); setTarget(shot.id) } }}
                     onDragLeave={() => setTarget(null)}
                     onDrop={(event) => dropOnScene(event, shot)}>
-                    <button type="button" aria-label={`Scene ${i + 1}, ${clock(shot.from)} to ${clock(shot.to)}`}
-                      className={cn('relative size-full touch-none overflow-hidden rounded-md border-2 bg-raised text-left', scene === shot.id ? 'border-scene' : 'border-transparent hover:border-mute/60', target === shot.id && 'border-ball')}
-                      onPointerDown={(event) => grabScene(event, i)}
-                      onKeyDown={(event) => { if (event.key === 'Enter') onScene(shot.id) }}>
-                      {asset ? <Thumb studio={studio} asset={asset} className="absolute inset-0 size-full opacity-75" /> : null}
-                      {w > 46 ? <span className="sticky left-[96px] inline-block max-w-full truncate rounded bg-ink/75 px-1.5 text-[11px] leading-5">{target === shot.id ? 'Drop here' : shot.kind === 'title' ? 'Title' : asset ? i + 1 : 'Empty'}</span> : null}
+                    <button type="button" aria-label={number ? `Scene ${number}, ${times}. Arrow keys move it, with Shift they change its length.` : `Empty, ${times}`}
+                      title={number ? 'Drag to move it, drag an end to change how long it shows' : 'No picture here. Drop one in, or pull a neighbour over it.'}
+                      className={cn('relative size-full touch-none overflow-clip rounded-md border-2 text-left', number ? 'cursor-grab bg-raised active:cursor-grabbing' : 'border-dashed', scene === shot.id ? 'border-scene' : number ? 'border-transparent hover:border-mute/60' : 'border-line hover:border-mute/60', target === shot.id && 'border-ball')}
+                      onPointerDown={(event) => grabStrip(event, shot, 'move')}
+                      onDoubleClick={() => { if (asset && scene === shot.id) onCrop(shot.id) }}
+                      onKeyDown={(event) => nudgeStrip(event, shot)}>
+                      {asset ? <Thumb studio={studio} asset={asset} crop={shot.crop} className="absolute inset-0 size-full opacity-75" /> : null}
+                      {w > 46 ? <span className="sticky left-[102px] ml-2 inline-block max-w-[calc(100%-1rem)] truncate rounded bg-ink/75 px-1.5 text-[11px] leading-5 tabular-nums">{target === shot.id ? 'Drop here' : held === shot.id ? times : number || 'Empty'}</span> : null}
                     </button>
-                    {i ? <span className="absolute inset-y-0 -left-2 z-10 w-3 cursor-col-resize touch-none after:absolute after:inset-y-2 after:left-1.5 after:w-0.5 after:rounded after:bg-text/70 hover:after:bg-ball" onPointerDown={(event) => grabCut(event, i)} /> : null}
+                    {asset && scene === shot.id && held !== shot.id && w > 60 ? (
+                      <span className="pointer-events-none absolute inset-y-0 right-3 left-3 z-10 flex items-center justify-end">
+                        <button type="button" title="Crop this scene" aria-label={`Crop scene ${number}`} className="pointer-events-auto sticky right-2 left-[96px] grid size-7 place-items-center rounded-md bg-ink/85 hover:bg-ink" onClick={() => onCrop(shot.id)}><ViewfinderCircleIcon className="size-4" /></button>
+                      </span>
+                    ) : null}
+                    {number ? (['start', 'end'] as const).map((edge) => (
+                      <span key={edge} data-edge={edge} title={edge === 'start' ? 'Drag to change when it starts' : 'Drag to change when it ends'} style={{ width: Math.min(11, Math.max(3, w / 3)) }}
+                        className={cn('absolute inset-y-0 z-10 cursor-col-resize touch-none after:absolute after:inset-y-2.5 after:w-[3px] after:rounded after:bg-text/80 hover:after:bg-ball', edge === 'start' ? 'left-0 after:left-1' : 'right-0 after:right-1')}
+                        onPointerDown={(event) => grabStrip(event, shot, edge)} />
+                    )) : null}
                   </div>
                 )
               }) : <p className="px-3 text-[13px] leading-[3.5rem] text-mute">Add a backing track to start the timeline</p>}

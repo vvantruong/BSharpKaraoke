@@ -181,4 +181,17 @@ export const agentKeys = pgTable('agent_keys', {
   lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
 }, (t) => [uniqueIndex('agent_keys_hash_idx').on(t.hash), index('agent_keys_user_id_idx').on(t.userId)])
 
-export const schema = { user, session, account, verification, projects, assets, projectVersions, songVersions, lyricDocs, jobs, creditLedger, agentKeys }
+/** Named styles a user can put on songs. The migration also makes names unique for each user, and allows one default. */
+export const styleTemplates = pgTable('style_templates', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  style: jsonb('style').notNull(),
+  logoFile: text('logo_file'),
+  logoName: text('logo_name'),
+  isDefault: boolean('is_default').notNull().default(false),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const schema = { user, session, account, verification, projects, assets, projectVersions, songVersions, lyricDocs, jobs, creditLedger, agentKeys, styleTemplates }

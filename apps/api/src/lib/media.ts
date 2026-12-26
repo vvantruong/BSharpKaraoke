@@ -13,7 +13,9 @@ import { editProjectDoc, ensureProjectDir, readProjectDoc } from './project-fs.j
 import { checkVersionLength, loadSongVersion, useVersionAudio } from './song-versions.js'
 import { buildShots, fitShots, probeDuration } from './timeline.js'
 
-export const MAX_UPLOAD = 500 * 1024 * 1024
+const MAX_UPLOAD_GB = 1
+export const MAX_UPLOAD = MAX_UPLOAD_GB * 1024 ** 3
+export const TOO_LARGE = `is larger than ${MAX_UPLOAD_GB} GB`
 
 const byName: Record<string, string> = { '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.flac': 'audio/flac', '.ogg': 'audio/ogg', '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif' }
 
@@ -49,7 +51,7 @@ export const storeMedia = async (row: typeof projects.$inferSelect, { stream, is
   }
   if (isCut()) {
     await fsp.rm(dest, { force: true })
-    throw new HttpError(413, 'That file is larger than 500 MB')
+    throw new HttpError(413, `That file ${TOO_LARGE}`)
   }
   const picture = kind === 'still' || kind === 'logo'
   const length = picture ? 0 : await probeDuration(dest)

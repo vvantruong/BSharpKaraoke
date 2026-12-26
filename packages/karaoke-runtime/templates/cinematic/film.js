@@ -126,7 +126,8 @@
           const assigned = shot.plate ? (videos[shot.plate] || plates[shot.plate]) : null
           const media = assigned || fallback
           if (media) coverDraw(ctx, media, W, H, shot.kb || [1.04, 0.5, 0.5, 1.12, 0.5, 0.5], u)
-          if (shot.kind === 'title') {
+          const card = project.hideTitle ? null : project.titleTime || { from: 0, to: Math.min(8, project.duration * 0.12) }
+          if (shot.kind === 'title' || (card && t >= card.from && t < card.to)) {
             ctx.fillStyle = 'rgba(16,12,8,0.35)'
             ctx.fillRect(0, 0, W, H)
             ctx.fillStyle = project.palette?.light || '#f3ead8'

@@ -31,6 +31,27 @@ export const probeDuration = async (file: string) => {
   return Number(stdout.trim()) || 0
 }
 
+/** The first sound or picture stream of a file. */
+export const probeStream = async (file: string, kind: 'a' | 'v') => {
+  const { stdout } = await execFileAsync('ffprobe', ['-v', 'error', '-select_streams', `${kind}:0`, '-show_entries', 'stream=codec_name,width,bits_per_raw_sample', '-of', 'json', file])
+  const [stream] = (JSON.parse(stdout) as { streams: { codec_name?: string; width?: number; bits_per_raw_sample?: string }[] }).streams
+  if (!stream) throw new Error(`${path.basename(file)} has no ${kind === 'a' ? 'sound' : 'picture'}`)
+  return { codec: stream.codec_name || '', width: stream.width || 0, bits: Number(stream.bits_per_raw_sample) || 0 }
+}
+
+/** A fingerprint of the sound itself, whatever file it is in. */
+export const soundPrint = async (file: string, codec: string) => {
+  const { stdout } = await execFileAsync('ffmpeg', ['-v', 'error', '-i', file, '-map', '0:a:0', '-c:a', codec, '-f', 'md5', '-'])
+  return stdout.trim()
+}
+
+/** The loudest moment in dB, where 0 is as loud as a file can hold. */
+export const peakOf = async (file: string) => {
+  const output = await run('ffmpeg', ['-hide_banner', '-i', file, '-af', 'astats=measure_perchannel=none:measure_overall=Peak_level', '-f', 'null', '-'])
+  const peak = Number(output.match(/Peak level dB: (-?[\d.]+)/)?.[1])
+  return Number.isFinite(peak) ? peak : 0
+}
+
 export const whisperModelPath = () =>
   process.env.WHISPER_MODEL || path.join(repoRoot, 'data/models/ggml-small.bin')
 

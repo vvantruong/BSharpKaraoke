@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { barMascotIds, editableKeys, equalizerIds, leadInIds, lyricDustIds, lyricFontIds, lyricStyleIds, shotMotions, templateIds, watermarkCornerIds, type DocPatch, type ProjectDoc } from '@bsharp/shared'
+import { barMascotIds, editableKeys, equalizerIds, leadInIds, lyricDustIds, lyricFontIds, lyricPositionIds, lyricStyleIds, MIN_TITLE, shotMotions, templateIds, watermarkCornerIds, type DocPatch, type ProjectDoc } from '@bsharp/shared'
 
 const ids = <T extends string>(values: readonly T[]) => z.enum(values as unknown as [T, ...T[]])
 const color = z.string().regex(/^#[0-9a-f]{6}$/i)
@@ -20,6 +20,7 @@ const shot = z.object({
   label: z.string().max(200),
   motion: ids(shotMotions.map((item) => item.id)).optional(),
   focus: z.tuple([unit, unit]).optional(),
+  crop: z.tuple([unit, unit, unit, unit]).refine(([x, y, w, h]) => w > 0.04 && h > 0.04 && x + w < 1.001 && y + h < 1.001, 'The crop must lie inside the picture').optional(),
   fit: z.enum(['cover', 'contain']).optional(),
   dim: unit.optional(),
   blur: unit.optional(),
@@ -36,6 +37,7 @@ const patchSchema = z.object({
   templateId: ids(templateIds),
   lyricStyle: ids(lyricStyleIds),
   lyricFont: ids(lyricFontIds),
+  lyricPosition: ids(lyricPositionIds),
   lyricDust: ids(lyricDustIds),
   leadIn: ids(leadInIds),
   lyricScale: z.number().min(0.6).max(1.3),
@@ -71,6 +73,8 @@ const patchSchema = z.object({
     drift: z.boolean(),
   }),
   palette: z.object({ ink: color, light: color, accent: color, ball: color }),
+  hideTitle: z.boolean(),
+  titleTime: z.object({ from: seconds, to: seconds }).refine((time) => time.to - time.from >= MIN_TITLE - 0.01, `The title card needs at least ${MIN_TITLE} seconds`).nullable(),
   shots: z.array(shot).max(500),
   lyrics: z.array(line).max(1000),
 }).partial()
